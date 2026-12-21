@@ -289,7 +289,7 @@
       case 'check-updates': await actions.checkUpdates(); break;
       case 'pick-capture-file': await actions.pickCaptureFileUI(); break;
       case 'reset-all': await actions.resetAll(); break;
-    } finally { if (asyncAction) { delete el.dataset.busy; el.removeAttribute('aria-busy'); } }
+    } } finally { if (asyncAction) { delete el.dataset.busy; el.removeAttribute('aria-busy'); } }
   });
 
   $('#view').addEventListener('change', async (e) => {

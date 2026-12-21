@@ -1082,6 +1082,7 @@ ipcMain.handle('transcribe-lesson', async (_e, courseId, itemId) => {
   const c = data.courses.find((x) => x.id === courseId);
   const it = c && (c.items || []).find((i) => i.id === itemId);
   if (!it || !it.path) return { ok: false, error: 'Lesson not found.' };
+  if (!isAllowedLocalPath(it.path, data, { allowExecutables: false })) return { ok: false, error: 'Blocked lesson path.' };
   if (mode === 'cloud' && !ai.openaiKey) {
     return { ok: false, error: 'no-key', hint: 'Cloud Whisper needs an OpenAI-compatible API key in Settings — or switch Whisper mode to Local Offline Whisper, or Import / Paste a transcript.' };
   }

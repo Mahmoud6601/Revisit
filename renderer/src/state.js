@@ -72,12 +72,16 @@
     try {
       do {
         state.saveQueued = false;
-        await window.revisit.saveData(state.DB);
+        const result = await window.revisit.saveData(state.DB);
+        if (!result || !result.ok) throw new Error((result && result.error) || 'Unknown storage error.');
       } while (state.saveQueued);
     } catch (e) {
       showNotice('Could not save: ' + e.message);
+      state.savePending = false;
+      return false;
     }
     state.savePending = false;
+    return true;
   }
 
   function applyTheme() {

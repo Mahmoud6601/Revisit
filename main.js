@@ -441,6 +441,9 @@ app.whenReady().then(() => {
   if (loadInfo.restoredFromBackup && mainWindow) {
     mainWindow.webContents.once('did-finish-load', () => mainWindow.webContents.send('notice', 'Your data file was corrupt, so Revisit restored it from the automatic backup (.bak).'));
   }
+  if (!loadInfo.ok && mainWindow) {
+    mainWindow.webContents.once('did-finish-load', () => mainWindow.webContents.send('notice', 'Database could not be opened. Revisit is in read-only recovery mode. ' + loadInfo.error));
+  }
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 app.on('before-quit', () => {
@@ -458,6 +461,7 @@ app.on('window-all-closed', () => {
 // ---- IPC: data ----
 ipcMain.handle('get-data', () => getRendererState());
 ipcMain.handle('save-data', (_e, next) => {
+  if (!store) return { ok: false, error: 'The database is unavailable. Changes were not saved.' };
   if (next && typeof next === 'object') {
     delete next._roadmap;
     delete next._interviewTopics;

@@ -57,6 +57,9 @@ test('renderer/src/utils.js: escaping, formatting, naturalCompare, and toFileUrl
   assert.equal(utils.normalizeDailyReviewLimit(0), 0);
   assert.equal(utils.normalizeDailyReviewLimit(7), 7);
   assert.equal(utils.normalizeDailyReviewLimit(undefined), 30);
+  assert.equal(utils.shouldAutoCompleteAtEnd('i1', false, null), true);
+  assert.equal(utils.shouldAutoCompleteAtEnd('i1', false, 'i1'), false);
+  assert.equal(utils.shouldAutoCompleteAtEnd('i1', true, null), false);
   assert.equal(utils.esc(`<script>"a"&'b'</script>`), '&lt;script&gt;&quot;a&quot;&amp;&#39;b&#39;&lt;/script&gt;');
   assert.equal(utils.fmtTime(65), '1:05');
   assert.equal(utils.fmtTime(3661), '1:01:01');

@@ -238,7 +238,6 @@
           it.positionSec = Math.floor(p.currentTime || 0);
           it.duration = Math.floor(p.duration || it.duration || 0);
           it.lastOpenedAt = new Date().toISOString();
-          if (it.duration && it.positionSec >= it.duration * 0.95) it.completed = true;
           const deltaToSend = unsentWatchSec;
           unsentWatchSec = 0;
           window.revisit.updateLessonProgress({
@@ -254,9 +253,9 @@
             if (r && r._roadmap) state.DB._roadmap = r._roadmap;
           }).catch(() => { unsentWatchSec += deltaToSend; });
         }
-        p.addEventListener('pause', persistPosition);
+        p.addEventListener('pause', () => { state.lastTick = 0; persistPosition(); });
         p.addEventListener('ended', async () => {
-          if (!it.completed) await actions.markDone(c.id, it.id, true);
+          if (R.utils.shouldAutoCompleteAtEnd(it.id, it.completed, state.completionSuppressedItemId)) await actions.markDone(c.id, it.id, true);
           if (state.DB.settings.autoNext !== false) {
             const adj = getAdjacentLessons(c.items, it.id);
             if (adj.next) startAutoNextCountdown(c.id, adj.next, actions);

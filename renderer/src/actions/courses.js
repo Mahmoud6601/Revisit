@@ -112,6 +112,7 @@
       const it = c && (c.items || []).find((i) => i.id === itemId);
       if (!it) return;
       it.completed = done;
+      state.completionSuppressedItemId = done ? null : itemId;
       const r = await window.revisit.setLessonCompleted(courseId, itemId, done);
       if (r && r._roadmap) state.DB._roadmap = r._roadmap;
       if (state.view === 'course' && state.currentCourseId === courseId && state.currentItemId === itemId && $('#player')) {

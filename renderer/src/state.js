@@ -13,6 +13,7 @@
     currentPersistFn: null,
     watchAccum: 0,
     lastTick: 0,
+    completionSuppressedItemId: null,
     flashIndex: 0,
     flashFlipped: false,
     flashDeck: [],

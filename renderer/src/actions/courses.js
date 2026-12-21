@@ -242,7 +242,7 @@
       state.highlightTermId = termId || null;
       R.router.go('terms');
       setTimeout(() => {
-        const card = document.querySelector(`.term-card[data-term-id="${termId}"]`);
+        const card = document.querySelector(`.term-card[data-term-id="${CSS.escape(String(termId))}"]`);
         if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }, 60);
     },
@@ -254,7 +254,7 @@
       if (!sourceText.trim()) { box.innerHTML = '<p class="muted">Nothing to summarise yet — add a transcript (Transcribe / Import / Paste above) or write a note for this lesson first.</p>'; return; }
       box.innerHTML = '<p class="muted">Summarising…</p>';
       const r = await window.revisit.aiSummarize(sourceText.slice(0, 12000));
-      box.innerHTML = R.views.dashboard.summaryHtml(r, sourceText) + (it && it.transcript ? '<p class="small muted">Source: transcript (' + it.transcript.source + ').</p>' : '<p class="small muted">Source: your notes for this lesson. Add a transcript for a fuller summary.</p>');
+      box.innerHTML = R.views.dashboard.summaryHtml(r, sourceText) + (it && it.transcript ? '<p class="small muted">Source: transcript (' + esc(it.transcript.source) + ').</p>' : '<p class="small muted">Source: your notes for this lesson. Add a transcript for a fuller summary.</p>');
       state.lastSummaryText = r.ok ? r.summary : (r.offline || []).join('\n');
       state.lastSummaryKey = state.currentCourseId + ':' + state.currentItemId;
     },

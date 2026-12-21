@@ -129,7 +129,7 @@
     <button class="btn" data-action="export-course-md" data-course-id="${esc(c.id)}">📤 Export Markdown</button>
     <button class="btn" data-action="chat-with-course" data-course-id="${esc(c.id)}">🤖 Chat with Course</button>
     <button class="btn primary" data-action="open-ask-muse" data-course-id="${esc(c.id)}" data-item-id="${esc(item ? item.id : '')}">💬 Ask Muse</button></div>
-    <p class="muted small">${esc(c.rootPath)} ${c.missing ? `· <span class="badge warn">⚠ Folder missing</span> <button class="btn" data-action="locate-course" data-id="${esc(c.id)}">Locate folder</button>` : ''}</p>
+    <p class="muted small">${esc(c.rootPath)} ${c.missing ? `· <span class="badge warn">⚠ Folder missing</span> <button class="btn" data-action="locate-course" data-id="${esc(c.id)}">Locate folder</button>` : ''} ${c.scanWarning ? `<span class="badge warn" title="${esc(c.scanWarning)}">⚠ Scan incomplete. Existing lesson data was kept.</span>` : ''}</p>
     <div class="progress"><i id="courseProgressBar" style="width:${courseProgress(c)}%"></i></div>
     <div class="small muted" id="courseProgressText">${courseProgress(c)}% complete · ${(c.items || []).filter((i) => i.completed).length}/${(c.items || []).length} lessons done</div>
     <div class="row" style="margin:12px 0"><input id="onlineTitle" placeholder="Online lesson title (e.g. Jenkins on YouTube)" style="flex:1"><input id="onlineUrl" placeholder="https://…" style="flex:2"><button class="btn" data-action="add-online-link" data-course-id="${esc(c.id)}">+ Add online lesson</button></div>
@@ -194,7 +194,7 @@
       btn.textContent = done ? 'Mark not done' : 'Mark done';
       btn.dataset.done = String(!done);
     }
-    const rowBadge = document.querySelector(`.lesson[data-item-id="${it.id}"] .lesson-status-badge`);
+    const rowBadge = document.querySelector(`.lesson[data-item-id="${CSS.escape(String(it.id))}"] .lesson-status-badge`);
     if (rowBadge) rowBadge.innerHTML = done ? '<span class="badge done">✓</span>' : '<span class="badge todo">○</span>';
   }
 

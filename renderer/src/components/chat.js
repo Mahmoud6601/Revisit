@@ -120,7 +120,7 @@
     if (!ev || ev.requestId !== state.activeChatRequestId) return;
     const msg = (state.chatHistory || []).find((m) => m.id === 'a-' + ev.requestId);
     if (!msg) return;
-    const card = document.querySelector(`[data-msg-id="${msg.id}"]`);
+    const card = document.querySelector(`[data-msg-id="${CSS.escape(String(msg.id))}"]`);
 
     if (ev.type === 'citations') {
       msg.citations = ev.citations || [];

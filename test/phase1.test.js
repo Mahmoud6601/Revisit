@@ -8,7 +8,7 @@ const { scanCourseFolder, naturalCompare, idFor, relIdFor } = require('../lib/sc
 const { removeCourseFromData, setLessonTranscript } = require('../lib/course-ops');
 const { parseTranscriptText } = require('../lib/transcript');
 const { parseInboxLines } = require('../lib/inbox');
-const { isSafeAiEndpoint } = require('../lib/security');
+const { isSafeAiEndpoint, BLOCKED_EXEC_EXTS } = require('../lib/security');
 const { validateRendererSnapshot } = require('../lib/validation');
 
 test('AI endpoint validation only accepts HTTPS or local HTTP endpoints', () => {
@@ -19,6 +19,12 @@ test('AI endpoint validation only accepts HTTPS or local HTTP endpoints', () => 
   assert.equal(isSafeAiEndpoint('file:///tmp/endpoint'), false);
   assert.equal(isSafeAiEndpoint('not a url'), false);
   assert.equal(isSafeAiEndpoint(''), true);
+});
+
+test('blocked local file types cover script, installer, disk-image, and macro-enabled formats', () => {
+  for (const ext of ['.jar', '.msc', '.chm', '.url', '.appref-ms', '.iso', '.vhd', '.vhdx', '.docm', '.xlsm', '.pptm', '.settingcontent-ms', '.psm1', '.msix']) {
+    assert.ok(BLOCKED_EXEC_EXTS.has(ext), ext + ' must be blocked');
+  }
 });
 
 test('main-process snapshot validation rejects malformed collections, paths, endpoints, and oversized transcripts', () => {

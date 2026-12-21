@@ -38,6 +38,7 @@ const {
 const {
   AI_SECRET_KEYS,
   isSafeExternalUrl,
+  isSafeAiEndpoint,
   isAllowedLocalPath,
   validatePngDataUrl,
   decryptAiKeysInPlace,
@@ -144,6 +145,34 @@ function computeRoadmap() {
 
 function getRendererState() {
   return { ...maskSecretsForRenderer(data), _roadmap: computeRoadmap(), _interviewTopics: BANK_TOPICS };
+}
+
+function validateRendererSnapshot(next) {
+  if (!next || typeof next !== 'object' || Array.isArray(next)) return 'Invalid save payload.';
+  const arrayFields = ['courses', 'notes', 'terms', 'watchLater', 'flashcards', 'askMuse', 'quizzes', 'quizAttempts', 'commands', 'interview', 'captureInbox'];
+  for (const key of arrayFields) {
+    if (next[key] !== undefined && !Array.isArray(next[key])) return 'Invalid save payload. ' + key + ' must be a list.';
+    if ((next[key] || []).length > 100000) return 'Save payload exceeds the supported limit.';
+  }
+  for (const course of next.courses || []) {
+    if (!course || typeof course.id !== 'string' || !course.id || typeof course.name !== 'string' || typeof course.rootPath !== 'string' || !path.isAbsolute(course.rootPath)) return 'Invalid course data or root path.';
+    if (!Array.isArray(course.items || [])) return 'Invalid course lessons.';
+    for (const item of course.items || []) {
+      if (!item || typeof item.id !== 'string' || typeof item.title !== 'string') return 'Invalid lesson data.';
+      if (item.path && (typeof item.path !== 'string' || !path.isAbsolute(item.path))) return 'Invalid lesson path.';
+      if (item.transcript && typeof item.transcript.text === 'string' && item.transcript.text.length > 5_000_000) return 'Transcript exceeds the supported size.';
+    }
+  }
+  const settings = next.settings || {};
+  for (const key of ['backupFolder', 'captureInboxFile']) {
+    if (settings[key] && (typeof settings[key] !== 'string' || settings[key].length > 4096 || !path.isAbsolute(settings[key]))) return 'Invalid setting path: ' + key;
+  }
+  const whisper = settings.whisper || {};
+  if (whisper.localBin && (typeof whisper.localBin !== 'string' || whisper.localBin.length > 4096 || !path.isAbsolute(whisper.localBin))) return 'Invalid Whisper executable path.';
+  if (whisper.localModel && (typeof whisper.localModel !== 'string' || whisper.localModel.length > 4096 || !path.isAbsolute(whisper.localModel))) return 'Invalid Whisper model path.';
+  const ai = settings.ai || {};
+  if (ai.openaiBaseUrl && !isSafeAiEndpoint(ai.openaiBaseUrl)) return 'AI endpoints must use HTTPS or localhost.';
+  return null;
 }
 
 function loadData() {
@@ -477,6 +506,8 @@ app.on('window-all-closed', () => {
 ipcMain.handle('get-data', () => getRendererState());
 ipcMain.handle('save-data', (_e, next) => {
   if (!store) return { ok: false, error: 'The database is unavailable. Changes were not saved.' };
+  const invalid = validateRendererSnapshot(next);
+  if (invalid) return { ok: false, error: invalid };
   if (next && typeof next === 'object') {
     delete next._roadmap;
     delete next._interviewTopics;
@@ -499,6 +530,10 @@ ipcMain.handle('save-data', (_e, next) => {
       }
     }
     data = next;
+    for (const cid of Array.from(watchers.keys())) {
+      if (!(data.courses || []).some((c) => c.id === cid)) closeWatcher(cid);
+    }
+    for (const course of data.courses || []) watchCourse(course);
   }
   return saveData();
 });
@@ -828,12 +863,22 @@ ipcMain.handle('search-all', (_e, query) => {
 });
 
 ipcMain.handle('save-settings', (_e, partial) => {
+  if (!store) return { ok: false, error: 'The database is unavailable. Settings were not saved.' };
+  if (!partial || typeof partial !== 'object' || Array.isArray(partial)) return { ok: false, error: 'Invalid settings payload.' };
   const nextSettings = { ...defaultData().settings, ...(data.settings || {}), ...(partial || {}) };
   if (partial && partial.ai) {
     nextSettings.ai = { ...defaultData().settings.ai, ...((data.settings && data.settings.ai) || {}), ...partial.ai };
   }
   if (partial && partial.whisper) {
     nextSettings.whisper = { ...defaultData().settings.whisper, ...((data.settings && data.settings.whisper) || {}), ...partial.whisper };
+  }
+  if (nextSettings.ai.openaiBaseUrl && !isSafeAiEndpoint(nextSettings.ai.openaiBaseUrl)) return { ok: false, error: 'AI endpoints must use HTTPS or localhost.' };
+  for (const key of ['backupFolder', 'captureInboxFile']) {
+    if (nextSettings[key] && (typeof nextSettings[key] !== 'string' || nextSettings[key].length > 4096 || !path.isAbsolute(nextSettings[key]))) return { ok: false, error: 'Invalid setting path: ' + key };
+  }
+  for (const key of ['localBin', 'localModel']) {
+    const value = nextSettings.whisper && nextSettings.whisper[key];
+    if (value && (typeof value !== 'string' || value.length > 4096 || !path.isAbsolute(value))) return { ok: false, error: 'Invalid Whisper path: ' + key };
   }
   const tmpWrap = { settings: nextSettings };
   restoreMaskedSecrets(tmpWrap, data);
@@ -980,7 +1025,12 @@ ipcMain.handle('import-backup', async (_e, opts) => {
   if (r.canceled) return { ok: false, canceled: true };
   try {
     const next = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8'));
-    if (!next || !Array.isArray(next.courses)) return { ok: false, error: 'Not a Revisit backup file.' };
+    if (!next || typeof next !== 'object' || !Array.isArray(next.courses)) return { ok: false, error: 'Not a Revisit backup file.' };
+    const normalizedBackup = { ...defaultData(), ...next, settings: { ...defaultData().settings, ...(next.settings || {}) } };
+    normalizedBackup.settings.ai = { ...defaultData().settings.ai, ...((next.settings || {}).ai || {}) };
+    normalizedBackup.settings.whisper = { ...defaultData().settings.whisper, ...((next.settings || {}).whisper || {}) };
+    const invalidBackup = validateRendererSnapshot(normalizedBackup);
+    if (invalidBackup) return { ok: false, error: 'Backup validation failed. ' + invalidBackup };
     const mode = opts && opts.mode === 'replace' ? 'replace' : 'merge';
     if (mode === 'replace') closeAllWatchers();
     exportBackupToFolder();
@@ -995,9 +1045,7 @@ ipcMain.handle('import-backup', async (_e, opts) => {
       data.settings.whisper = { ...defaultData().settings.whisper, ...((data.settings || {}).whisper || {}) };
       data.settings.whisper = prevWhisper;
       decryptAiKeysInPlace(data, safeCrypto);
-      for (const k of AI_SECRET_KEYS) {
-        if (!data.settings.ai[k] && prevAi[k]) data.settings.ai[k] = prevAi[k];
-      }
+      data.settings.ai = { ...data.settings.ai, ...prevAi };
     }
     saveData();
     for (const c of data.courses) { await rescanCourseAsync(c, false); watchCourse(c); }

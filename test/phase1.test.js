@@ -8,6 +8,17 @@ const { scanCourseFolder, naturalCompare, idFor, relIdFor } = require('../lib/sc
 const { removeCourseFromData } = require('../lib/course-ops');
 const { parseTranscriptText } = require('../lib/transcript');
 const { parseInboxLines } = require('../lib/inbox');
+const { isSafeAiEndpoint } = require('../lib/security');
+
+test('AI endpoint validation only accepts HTTPS or local HTTP endpoints', () => {
+  assert.equal(isSafeAiEndpoint('https://api.example.test/v1'), true);
+  assert.equal(isSafeAiEndpoint('http://localhost:11434/v1'), true);
+  assert.equal(isSafeAiEndpoint('http://127.0.0.1:1234'), true);
+  assert.equal(isSafeAiEndpoint('http://api.example.test'), false);
+  assert.equal(isSafeAiEndpoint('file:///tmp/endpoint'), false);
+  assert.equal(isSafeAiEndpoint('not a url'), false);
+  assert.equal(isSafeAiEndpoint(''), true);
+});
 
 test('scanCourseFolder: relative-path id stability across moved folders & subfolder day grouping', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'revisit-scan-'));

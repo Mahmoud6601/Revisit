@@ -19,7 +19,7 @@ const { extractCommandsFromText } = require('./lib/commands');
 const { INTERVIEW_BANK, BANK_TOPICS } = require('./lib/interview');
 const { gradeCard, migrateCard, localDateKey } = require('./lib/sm2');
 const { DEFAULT_STAGES, ROADMAP_PRESETS, getPresetStages, parsePresetJson, mapCoursesToStages, nextStep } = require('./lib/roadmap');
-const { isBackupDue, pruneOldBackups, mergeBackupData } = require('./lib/backup-sync');
+const { isBackupDue, pruneOldBackups, mergeBackupData, readLatestValidBackup } = require('./lib/backup-sync');
 const { RevisitStore } = require('./lib/store');
 const { validateRendererSnapshot } = require('./lib/validation');
 const { extractPdfText } = require('./lib/pdf-extract');
@@ -163,8 +163,21 @@ function loadData() {
     try { if (store) requireStore().close(); } catch (_) {}
     store = null;
     data = defaultData();
-    return { ok: false, error: String(e && e.message || e) };
+    const recovery = loadAutomaticBackup();
+    if (recovery) data = recovery;
+    return { ok: false, recoveredFromBackup: !!recovery, error: String(e && e.message || e) };
   }
+}
+
+function loadAutomaticBackup() {
+  const folders = new Set([app.getPath('documents')]);
+  try {
+    const legacy = JSON.parse(fs.readFileSync(LEGACY_JSON_FILE, 'utf8'));
+    if (legacy.settings && legacy.settings.backupFolder) folders.add(legacy.settings.backupFolder);
+  } catch (_) {}
+  const restored = readLatestValidBackup(Array.from(folders), validateRendererSnapshot, defaultData);
+  if (restored) decryptAiKeysInPlace(restored, safeCrypto);
+  return restored;
 }
 
 function saveData() {
@@ -423,7 +436,10 @@ app.whenReady().then(() => {
     mainWindow.webContents.once('did-finish-load', () => mainWindow.webContents.send('notice', 'Your data file was corrupt, so Revisit restored it from the automatic backup (.bak).'));
   }
   if (!loadInfo.ok && mainWindow) {
-    mainWindow.webContents.once('did-finish-load', () => mainWindow.webContents.send('notice', 'Database could not be opened. Revisit is in read-only recovery mode. ' + loadInfo.error));
+    const message = loadInfo.recoveredFromBackup
+      ? 'The database could not be opened. Revisit loaded the newest valid automatic backup in read-only mode. The original database was left untouched. ' + loadInfo.error
+      : 'Database could not be opened. Revisit is in read-only recovery mode. ' + loadInfo.error;
+    mainWindow.webContents.once('did-finish-load', () => mainWindow.webContents.send('notice', message));
   }
   if (loadInfo.ok && !safeCrypto.isAvailable() && hasPlaintextAiKeys(data.settings) && mainWindow) {
     mainWindow.webContents.once('did-finish-load', () => mainWindow.webContents.send('notice', 'Secure key storage is unavailable on this system. Existing API keys are stored without encryption, and new keys will not be saved.'));

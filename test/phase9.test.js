@@ -8,7 +8,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { gradeCard, fsrsGradeCard, getDueCardsWithLimit, migrateCard, localDateKey } = require('../lib/sm2');
 const { ROADMAP_PRESETS, getPresetStages, parsePresetJson } = require('../lib/roadmap');
 const { INTERVIEW_BANK, BANK_TOPICS } = require('../lib/interview');
-const { isBackupDue, pruneOldBackups, mergeBackupData } = require('../lib/backup-sync');
+const { isBackupDue, pruneOldBackups, mergeBackupData, readLatestValidBackup } = require('../lib/backup-sync');
 const { RevisitStore } = require('../lib/store');
 const productivity = require('../renderer/src/components/productivity');
 
@@ -147,6 +147,24 @@ test('Smart Merge keeps the newer Again review even when an older card has more 
   );
   assert.equal(merged.flashcards[0].back, 'new answer');
   assert.equal(merged.flashcards[0].repetitions, 1);
+});
+
+test('automatic recovery selects the newest valid metadata backup and skips corrupt or invalid files', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'revisit-recovery-'));
+  try {
+    const older = path.join(tmp, 'revisit-backup-older.json');
+    const invalid = path.join(tmp, 'revisit-backup-invalid.json');
+    const corrupt = path.join(tmp, 'revisit-backup-corrupt.json');
+    fs.writeFileSync(older, JSON.stringify({ courses: [{ id: 'c1' }] }));
+    fs.writeFileSync(invalid, JSON.stringify({ courses: 'bad' }));
+    fs.writeFileSync(corrupt, '{');
+    const baseTime = Date.now() / 1000;
+    fs.utimesSync(older, baseTime - 3, baseTime - 3);
+    fs.utimesSync(invalid, baseTime - 2, baseTime - 2);
+    fs.utimesSync(corrupt, baseTime - 1, baseTime - 1);
+    const restored = readLatestValidBackup([tmp], (d) => !Array.isArray(d.courses), () => ({ courses: [], settings: {} }));
+    assert.equal(restored.courses[0].id, 'c1');
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
 test('Phase 9: Activity Heatmap & package.json v2.0.0 asar readiness', () => {

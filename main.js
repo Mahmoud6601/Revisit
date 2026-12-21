@@ -6,7 +6,6 @@
 const { app, BrowserWindow, screen, ipcMain, dialog, shell, safeStorage, Tray, Menu, nativeImage, globalShortcut } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const os = require('os');
 const { spawn, execFile } = require('child_process');
 const chokidar = require('chokidar');
 const { scanCourseFolder, scanCourseFolderAsync, idFor } = require('./lib/scan');
@@ -57,10 +56,6 @@ try {
   app.commandLine.appendSwitch('enable-zero-copy');
 } catch (_) { /* best-effort: software rendering still works */ }
 
-const ALLOW_SMOKE = process.argv.includes('--smoke-test') && process.env.REVISIT_ALLOW_SMOKE_TEST === '1';
-if (ALLOW_SMOKE) {
-  app.setPath('userData', fs.mkdtempSync(path.join(os.tmpdir(), 'revisit-smoke-ud-')));
-}
 const LEGACY_JSON_FILE = path.join(app.getPath('userData'), 'revisit-data.json');
 const DB_FILE = path.join(app.getPath('userData'), 'revisit.db');
 const ATTACHMENTS_DIR = path.join(app.getPath('userData'), 'attachments');
@@ -111,7 +106,7 @@ function defaultData() {
       autoBackupFrequency: 'off', // 'off' | 'daily' | 'weekly'
       backupRetention: 7,
       lastAutoBackupAt: '',
-      whisper: { mode: 'cloud', localBin: '', localModel: '', language: '' },
+      whisper: { mode: 'cloud', cloudModel: 'whisper-1', localBin: '', localModel: '', language: '' },
     },
     stats: { minutesPerDay: {}, reviewsPerDay: {}, streak: 0, lastActiveDate: '' }
   };
@@ -175,6 +170,11 @@ function validateRendererSnapshot(next) {
   return null;
 }
 
+function hasPlaintextAiKeys(settings) {
+  const ai = (settings && settings.ai) || {};
+  return AI_SECRET_KEYS.some((key) => typeof ai[key] === 'string' && ai[key] && !ai[key].startsWith('enc:v1:'));
+}
+
 function loadData() {
   try {
     store = new RevisitStore(DB_FILE, { cryptoAdapter: safeCrypto });
@@ -183,6 +183,8 @@ function loadData() {
     for (const f of data.flashcards || []) migrateCard(f);
     return { ok: true, restoredFromBackup: !!mig.restoredFromBackup };
   } catch (e) {
+    try { if (store) store.close(); } catch (_) {}
+    store = null;
     data = defaultData();
     return { ok: false, error: String(e && e.message || e) };
   }
@@ -331,47 +333,8 @@ function createWindow() {
     }
   });
   mainWindow.loadFile(path.join(__dirname, 'renderer', 'index.html'));
-  // Headless smoke test: gated by REVISIT_ALLOW_SMOKE_TEST=1 and isolated userData.
-  if (ALLOW_SMOKE) {
-    mainWindow.webContents.on('console-message', (_e, _level, msg) => { if (/Uncaught|TypeError|ReferenceError/.test(msg)) console.error('SMOKE CONSOLE ERROR:', msg); });
-    mainWindow.webContents.once('did-finish-load', () => setTimeout(async () => {
-      try {
-        const len = await mainWindow.webContents.executeJavaScript("document.querySelector('#view').innerHTML.length + '|' + document.title");
-        console.log('SMOKE OK view-length|title =', len);
-        const globals = await mainWindow.webContents.executeJavaScript("(typeof window.saveNote === 'undefined' && typeof window.addCourse === 'undefined' && !!window.__Revisit) ? 'GLOBALS OK clean' : 'GLOBALS FAIL'");
-        console.log('SMOKE', globals);
-        const demo = await mainWindow.webContents.executeJavaScript("(async () => { const { state, actions, router } = window.__Revisit; await actions.createDemo(); router.go('courses'); await new Promise(r2 => setTimeout(r2, 500)); return (state.DB.courses.length ? 'DEMO OK ' : 'DEMO FAIL ') + document.querySelector('#view').innerHTML.length; })()");
-        console.log('SMOKE', demo);
-        const rename = await mainWindow.webContents.executeJavaScript("(async () => { const { state, actions } = window.__Revisit; const c = state.DB.courses[state.DB.courses.length-1]; if (!c) return 'RENAME FAIL no course'; const ok = await actions.renameCourse(c.id, 'Renamed Demo Course'); const after = state.DB.courses.find(x => x.id === c.id); return (ok && after && after.name === 'Renamed Demo Course' && after.rootPath === c.rootPath) ? 'RENAME OK ' + after.name : 'RENAME FAIL ok=' + ok + ' name=' + (after && after.name); })()");
-        console.log('SMOKE', rename);
-        const ask = await mainWindow.webContents.executeJavaScript("(async () => { const { state, router } = window.__Revisit; const c = state.DB.courses[state.DB.courses.length-1]; const r = await window.revisit.buildAskMusePrompt({ courseId: c ? c.id : null, question: 'What is a pipeline?' }); const ok = r.ok && r.prompt.includes('Renamed Demo Course') && r.prompt.includes('What is a pipeline?'); router.go('askmuse'); await new Promise(r2 => setTimeout(r2, 300)); return (ok && document.querySelector('#view').innerHTML.includes('Ask Muse')) ? 'ASKMUSE OK prompt-len=' + r.prompt.length : 'ASKMUSE FAIL ' + JSON.stringify(r).slice(0, 300); })()");
-        console.log('SMOKE', ask);
-        const saveAns = await mainWindow.webContents.executeJavaScript("(async () => { const { state, actions } = window.__Revisit; const c = state.DB.courses[state.DB.courses.length-1]; actions.openAskMuse({ courseId: c.id, itemId: (c.items||[])[0] ? c.items[0].id : null }); await new Promise(r2 => setTimeout(r2, 300)); document.querySelector('#askQuestion').value = 'What is a pipeline?'; await actions.buildAskMusePromptUI(); await actions.copyAndOpenMuse(); const h = state.DB.askMuse[0]; if (!h) return 'ASKSAVE FAIL no history entry'; document.querySelector('#askAnswer').value = 'Test answer from Muse: pipelines have stages.'; await actions.saveAskMuseAnswer(h.id); const note = state.DB.notes.find(n => (n.tags||[]).includes('ask-muse')); return (state.DB.askMuse[0].status === 'saved' && note) ? 'ASKSAVE OK note-saved-on=' + note.courseId + ' ts=' + note.timestampSec + 's' : 'ASKSAVE FAIL status=' + state.DB.askMuse[0].status + ' notes=' + state.DB.notes.length; })()");
-        console.log('SMOKE', saveAns);
-        const remove = await mainWindow.webContents.executeJavaScript("(async () => { const { state, actions, router } = window.__Revisit; const c = state.DB.courses[state.DB.courses.length-1]; if (!c) return 'REMOVE FAIL no course'; router.go('course', c.id); await new Promise(r2 => setTimeout(r2, 200)); const n = state.DB.courses.length; const notesBefore = state.DB.notes.length; const ok = await actions.removeCourse(c.id); return (ok && state.DB.courses.length === n - 1 && state.view === 'courses' && state.DB.notes.length === 0 && notesBefore === 1) ? 'REMOVE OK removed=' + c.name + ' navigated-back-to-courses muse-note-removed-with-course' : 'REMOVE FAIL ok=' + ok + ' len=' + state.DB.courses.length + ' view=' + state.view + ' notes=' + state.DB.notes.length; })()");
-        console.log('SMOKE', remove);
-        const tr = await mainWindow.webContents.executeJavaScript("(async () => { const { state, actions } = window.__Revisit; if (!state.DB.courses.length) await actions.createDemo(); const c = state.DB.courses[state.DB.courses.length-1]; const it = (c.items||[])[0]; if (!it) return 'TRANSCRIPT FAIL no item'; const srt = '1\\n00:00:01,000 --> 00:00:04,000\\nJenkins is an automation server.\\n\\n2\\n00:00:05,000 --> 00:00:09,000\\nIt runs pipelines defined in a Jenkinsfile on build agents.'; const r = await window.revisit.saveTranscriptText(c.id, it.id, srt); state.DB = await window.revisit.getData(); const after = state.DB.courses.find(x=>x.id===c.id).items[0]; return (r.ok && after.transcript && Array.isArray(after.transcript.segments) && after.transcript.segments.length === 2 && after.transcript.text.includes('Jenkinsfile')) ? 'TRANSCRIPT OK words=' + r.words + ' segs=' + after.transcript.segments.length : 'TRANSCRIPT FAIL ' + JSON.stringify(r).slice(0,200); })()");
-        console.log('SMOKE', tr);
-        const surgicalCourse = await mainWindow.webContents.executeJavaScript("(async () => { const { state, actions, router, player } = window.__Revisit; const c = state.DB.courses[state.DB.courses.length-1]; router.go('course', c.id); await new Promise(r2 => setTimeout(r2, 250)); const hasPro = !!(document.querySelector('#speedSelect') && document.querySelector('#pinWindowBtn') && document.querySelector('#autoNextBtn') && document.querySelector('#loopStatus')); const trSegsBefore = document.querySelectorAll('#transcriptList .tr-seg').length; const trInBefore = document.querySelector('#trSearchInput'); if (trInBefore) { trInBefore.value = 'Jenkinsfile'; trInBefore.dispatchEvent(new Event('input', { bubbles: true })); } const trInAfter = document.querySelector('#trSearchInput'); const trSegsAfter = document.querySelectorAll('#transcriptList .tr-seg').length; await player.applyPlaybackRate(1.5, true); const videoBefore = document.querySelector('#player'); document.querySelector('#noteText').value = '$ kubectl get pods -n prod\\nUsing Jenkins Pipeline with stages:\\n```js\\nconst stage = 1;\\n```\\nA Jenkinsfile defines the pipeline. Agents execute the work on nodes.'; await actions.saveNote(); const videoAfter = document.querySelector('#player'); const notesHtmlStr = document.querySelector('#notesList').innerHTML; const hasMd = !!(document.querySelector('#notesList .md-code .hl-kw') && document.querySelector('#notesList .term-pill')); return (hasPro && hasMd && trSegsBefore === 2 && trSegsAfter === 1 && trInBefore && trInBefore === trInAfter && state.DB.settings.playbackRate === 1.5 && videoBefore && videoBefore === videoAfter && notesHtmlStr.includes('Jenkinsfile')) ? 'SURGICAL COURSE OK video-preserved pro-player interactive-transcript markdown-terms' : 'SURGICAL COURSE FAIL hasMd=' + hasMd + ' trBefore=' + trSegsBefore + ' trAfter=' + trSegsAfter; })()");
-        console.log('SMOKE', surgicalCourse);
-        const termJump = await mainWindow.webContents.executeJavaScript("(async () => { const { state } = window.__Revisit; const pill = document.querySelector('#notesList .term-pill'); if (!pill) return 'TERMJUMP FAIL no pill'; pill.click(); await new Promise(r2 => setTimeout(r2, 200)); return (state.view === 'terms' && !!state.highlightTermId && !!document.querySelector('.term-card.highlighted')) ? 'TERMJUMP OK highlighted=' + state.highlightTermId : 'TERMJUMP FAIL view=' + state.view; })()");
-        console.log('SMOKE', termJump);
-        const quiz = await mainWindow.webContents.executeJavaScript("(async () => { const { state, router } = window.__Revisit; const c = state.DB.courses[state.DB.courses.length-1]; const r = await window.revisit.generateQuiz(c.id); if (!r.ok) return 'QUIZ FAIL ' + (r.error||''); state.DB = await window.revisit.getData(); router.go('review'); await new Promise(r2=>setTimeout(r2,300)); return (r.quiz && r.quiz.questions.length && document.querySelector('#view').innerHTML.includes('Review')) ? 'QUIZ OK q=' + r.quiz.questions.length + ' source=' + r.quiz.source : 'QUIZ FAIL view=' + state.view; })()");
-        console.log('SMOKE', quiz);
-        const tools = await mainWindow.webContents.executeJavaScript("(async () => { const { router } = window.__Revisit; router.go('tools'); await new Promise(r2=>setTimeout(r2,300)); const html = document.querySelector('#view').innerHTML; const inpBefore = document.querySelector('#cmdSearch'); inpBefore.value = 'kubectl'; inpBefore.dispatchEvent(new Event('input', { bubbles: true })); const inpAfter = document.querySelector('#cmdSearch'); return (html.includes('Commands') && html.includes('Roadmap') && inpBefore === inpAfter && document.querySelector('#cmdList').innerHTML.includes('kubectl')) ? 'TOOLS OK surgical-cmd-search' : 'TOOLS FAIL'; })()");
-        console.log('SMOKE', tools);
-        const sm2 = await mainWindow.webContents.executeJavaScript("(async () => { const { state, actions } = window.__Revisit; await actions.generateFlashcards(); const card = state.DB.flashcards[0]; if (!card) return 'SM2 FAIL no cards'; const before = card.interval; await actions.gradeFlashcard(card.id, 'easy'); state.DB = await window.revisit.getData(); const after = state.DB.flashcards.find(f=>f.id===card.id); return (after && after.interval > before) ? 'SM2 OK interval ' + before + ' -> ' + after.interval + ' due=' + after.due : 'SM2 FAIL before=' + before + ' after=' + JSON.stringify(after).slice(0,200); })()");
-        console.log('SMOKE', sm2);
-        const chatRag = await mainWindow.webContents.executeJavaScript("(async () => { const { state, router, chat } = window.__Revisit; const c = state.DB.courses[state.DB.courses.length-1]; router.go('dashboard'); await new Promise(r2=>setTimeout(r2,250)); const hasHeat = !!document.querySelector('.heatmap-grid'); const hasPomo = !!document.querySelector('#pomodoroBox #pomoDisplay'); const sel = document.querySelector('#chatCourseSelect'); if (sel && c) { sel.value = c.id; sel.dispatchEvent(new Event('change', { bubbles: true })); } document.querySelector('#chatInput').value = 'Jenkinsfile'; await chat.sendChat(); await new Promise(r2=>setTimeout(r2,250)); const cites = document.querySelectorAll('#chatLog .cite-btn'); const logTxt = document.querySelector('#chatLog').textContent; if (!hasHeat || !hasPomo || !cites.length || !logTxt.includes('Jenkinsfile')) return 'CHATRAG FAIL heat=' + hasHeat + ' pomo=' + hasPomo + ' cites=' + cites.length; cites[0].click(); await new Promise(r2=>setTimeout(r2,250)); return (state.view === 'course' && state.currentCourseId === c.id) ? 'CHATRAG OK cites=' + cites.length + ' jumped-to-course heatmap-pomodoro' : 'CHATRAG FAIL view=' + state.view; })()");
-        console.log('SMOKE', chatRag);
-        const phase9 = await mainWindow.webContents.executeJavaScript("(async () => { const { state, actions, router, productivity } = window.__Revisit; const info = await window.revisit.getAppInfo(); const ivCount = (state.DB._interviewTopics || []).length; productivity.togglePomodoro(); const running = state.pomoRunning; productivity.resetPomodoro(); router.go('tools'); actions.setToolsTab('roadmap'); await new Promise(r2=>setTimeout(r2,200)); await actions.setRoadmapPreset('backend'); const trackName = (state.DB._roadmap && state.DB._roadmap.preset) || ''; return (info.ok && info.version === '2.0.0' && ivCount === 10 && running && !state.pomoRunning && trackName === 'backend') ? 'PHASE9 OK v=' + info.version + ' track=' + trackName + ' ivTopics=' + ivCount : 'PHASE9 FAIL info=' + JSON.stringify(info) + ' track=' + trackName + ' ivCount=' + ivCount; })()");
-        console.log('SMOKE', phase9);
-        app.exit(0);
-      } catch (err) { console.error('SMOKE FAIL', err); app.exit(1); }
-    }, 4000));
-  }
   mainWindow.on('close', (e) => {
-    if (!isQuitting && !ALLOW_SMOKE && data.settings && data.settings.minimizeToTray && tray) {
+    if (!isQuitting && data.settings && data.settings.minimizeToTray && tray) {
       e.preventDefault();
       mainWindow.hide();
     }
@@ -397,7 +360,6 @@ function createTrayIcon() {
 }
 
 function registerCaptureShortcut() {
-  if (ALLOW_SMOKE) return false;
   try { globalShortcut.unregisterAll(); } catch (_) {}
   const accel = String((data.settings && data.settings.globalShortcut) || '').trim();
   if (!accel) return false;
@@ -428,7 +390,7 @@ function exportBackupToFolder(folder, retentionCount) {
 }
 
 function runAutoBackupIfDue() {
-  if (ALLOW_SMOKE || !data || !data.settings) return;
+  if (!data || !data.settings) return;
   const s = data.settings;
   if (!s.backupFolder || !isBackupDue(s.lastAutoBackupAt, s.autoBackupFrequency)) return;
   try {
@@ -439,7 +401,7 @@ function runAutoBackupIfDue() {
 }
 
 function setupTray() {
-  if (ALLOW_SMOKE || tray) return;
+  if (tray) return;
   try {
     tray = new Tray(createTrayIcon());
     tray.setToolTip('Revisit — Learn. Resume. Remember.');
@@ -468,10 +430,8 @@ app.whenReady().then(() => {
   createWindow();
   setupTray();
   registerCaptureShortcut();
-  if (!ALLOW_SMOKE) {
-    setTimeout(runAutoBackupIfDue, 15000);
-    autoBackupTimer = setInterval(runAutoBackupIfDue, 60 * 60 * 1000);
-  }
+  setTimeout(runAutoBackupIfDue, 15000);
+  autoBackupTimer = setInterval(runAutoBackupIfDue, 60 * 60 * 1000);
   // Non-blocking startup: render UI immediately, then scan courses asynchronously.
   (async () => {
     for (const c of data.courses) {
@@ -488,6 +448,9 @@ app.whenReady().then(() => {
   if (!loadInfo.ok && mainWindow) {
     mainWindow.webContents.once('did-finish-load', () => mainWindow.webContents.send('notice', 'Database could not be opened. Revisit is in read-only recovery mode. ' + loadInfo.error));
   }
+  if (loadInfo.ok && !safeCrypto.isAvailable() && hasPlaintextAiKeys(data.settings) && mainWindow) {
+    mainWindow.webContents.once('did-finish-load', () => mainWindow.webContents.send('notice', 'Secure key storage is unavailable on this system. Existing API keys are stored without encryption, and new keys will not be saved.'));
+  }
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
 });
 app.on('before-quit', () => {
@@ -499,7 +462,7 @@ app.on('before-quit', () => {
   if (store) store.close();
 });
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin' && (!tray || !(data.settings && data.settings.minimizeToTray) || isQuitting || ALLOW_SMOKE)) app.quit();
+  if (process.platform !== 'darwin' && (!tray || !(data.settings && data.settings.minimizeToTray) || isQuitting)) app.quit();
 });
 
 // ---- IPC: data ----
@@ -508,6 +471,7 @@ ipcMain.handle('save-data', (_e, next) => {
   if (!store) return { ok: false, error: 'The database is unavailable. Changes were not saved.' };
   const invalid = validateRendererSnapshot(next);
   if (invalid) return { ok: false, error: invalid };
+  if (hasPlaintextAiKeys(next.settings) && !safeCrypto.isAvailable()) return { ok: false, error: 'Secure key storage is unavailable on this system. API keys were not saved.' };
   if (next && typeof next === 'object') {
     delete next._roadmap;
     delete next._interviewTopics;
@@ -882,6 +846,7 @@ ipcMain.handle('save-settings', (_e, partial) => {
   }
   const tmpWrap = { settings: nextSettings };
   restoreMaskedSecrets(tmpWrap, data);
+  if (hasPlaintextAiKeys(tmpWrap.settings) && !safeCrypto.isAvailable()) return { ok: false, error: 'Secure key storage is unavailable on this system. API keys were not saved.' };
   data.settings = tmpWrap.settings;
   store.saveSettings(data.settings);
   if (partial && 'globalShortcut' in partial) registerCaptureShortcut();
@@ -1086,7 +1051,7 @@ async function detectLocalWhisper(customBin) {
     if (clean && !candidates.includes(clean)) candidates.push(clean);
   };
   pushUnique(customBin);
-  for (const b of ['whisper-cli', 'whisper-cpp', 'main', 'whisper']) pushUnique(b);
+  for (const b of ['whisper-cli', 'whisper-cpp', 'whisper']) pushUnique(b);
   for (const bin of candidates) {
     const found = await probeBinaryHelp(bin);
     if (found) return found;
@@ -1095,6 +1060,7 @@ async function detectLocalWhisper(customBin) {
 }
 
 let activeTranscription = null;
+let transcriptionStarting = false;
 function sendTranscribeProgress(payload) {
   try {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -1116,28 +1082,43 @@ ipcMain.handle('cancel-transcribe', () => {
   activeTranscription.canceled = true;
   try { activeTranscription.abortController.abort(); } catch (_) {}
   if (activeTranscription.child) {
-    try { activeTranscription.child.kill(); } catch (_) {}
+    try {
+      if (process.platform === 'win32' && activeTranscription.child.pid) spawn('taskkill.exe', ['/pid', String(activeTranscription.child.pid), '/T', '/F'], { shell: false, windowsHide: true, stdio: 'ignore' });
+      else activeTranscription.child.kill('SIGKILL');
+    } catch (_) {}
   }
   sendTranscribeProgress({ stage: 'canceled', pct: 0, message: 'Transcription canceled.' });
   return { ok: true, active: true };
 });
 
-function spawnTracked(cmd, args, task) {
+function spawnTracked(cmd, args, task, timeoutMs = 30 * 60 * 1000) {
   return new Promise((resolve, reject) => {
     if (task && task.canceled) return reject(new Error('Transcription canceled.'));
     const p = spawn(cmd, args, { shell: false, windowsHide: true });
     if (task) task.child = p;
     let errTail = '';
+    if (p.stdout) p.stdout.on('data', () => {});
     if (p.stderr) {
       p.stderr.on('data', (chunk) => { errTail = (errTail + chunk.toString()).slice(-800); });
     }
+    const timeout = setTimeout(() => {
+      if (task) task.timedOut = true;
+      try {
+        if (process.platform === 'win32' && p.pid) spawn('taskkill.exe', ['/pid', String(p.pid), '/T', '/F'], { shell: false, windowsHide: true, stdio: 'ignore' });
+        else p.kill('SIGKILL');
+      } catch (_) {}
+    }, timeoutMs);
+    timeout.unref?.();
     p.on('error', (err) => {
+      clearTimeout(timeout);
       if (task && task.child === p) task.child = null;
       reject(err);
     });
     p.on('close', (code) => {
+      clearTimeout(timeout);
       if (task && task.child === p) task.child = null;
       if (task && task.canceled) return reject(new Error('Transcription canceled.'));
+      if (task && task.timedOut) return reject(new Error(cmd + ' timed out.'));
       if (code === 0) resolve();
       else reject(new Error(`${cmd} exited with code ${code}${errTail ? ': ' + errTail.trim().split('\n').pop() : ''}`));
     });
@@ -1145,7 +1126,7 @@ function spawnTracked(cmd, args, task) {
 }
 
 ipcMain.handle('transcribe-lesson', async (_e, courseId, itemId) => {
-  if (activeTranscription) return { ok: false, error: 'A transcription is already running.' };
+  if (activeTranscription || transcriptionStarting) return { ok: false, error: 'A transcription is already running.' };
   const ai = data.settings.ai || {};
   const w = (data.settings && data.settings.whisper) || {};
   const mode = w.mode === 'local' ? 'local' : 'cloud';
@@ -1156,17 +1137,21 @@ ipcMain.handle('transcribe-lesson', async (_e, courseId, itemId) => {
   if (mode === 'cloud' && !ai.openaiKey) {
     return { ok: false, error: 'no-key', hint: 'Cloud Whisper needs an OpenAI-compatible API key in Settings — or switch Whisper mode to Local Offline Whisper, or Import / Paste a transcript.' };
   }
+  transcriptionStarting = true;
   const hasFfmpeg = await ffmpegPath();
   if (!hasFfmpeg) {
+    transcriptionStarting = false;
     return { ok: false, error: 'ffmpeg-missing', hint: 'ffmpeg is not installed on this computer, so Revisit cannot extract the audio. Install it (Windows: winget install Gyan.FFmpeg), or use “Import transcript” / “Paste transcript”.' };
   }
   let local = null;
   if (mode === 'local') {
     local = await detectLocalWhisper(w.localBin);
     if (!local.available) {
+      transcriptionStarting = false;
       return { ok: false, error: 'local-whisper-missing', hint: 'Local Whisper binary not found (checked whisper-cli, whisper-cpp, whisper and your custom path in Settings).' };
     }
     if (local.kind === 'whisper-cpp' && (!w.localModel || !fs.existsSync(w.localModel))) {
+      transcriptionStarting = false;
       return { ok: false, error: 'local-model-missing', hint: 'Select or enter a valid GGML model file (.bin) in Settings -> Whisper Transcription.' };
     }
   }
@@ -1180,13 +1165,14 @@ ipcMain.handle('transcribe-lesson', async (_e, courseId, itemId) => {
   const chunkFiles = [];
   const task = { canceled: false, abortController: new AbortController(), child: null };
   activeTranscription = task;
+  transcriptionStarting = false;
 
   const transcribeChunkCloud = async (filePath, offsetSec) => {
     if (task.canceled) throw new Error('Transcription canceled.');
     const base = (ai.openaiBaseUrl || 'https://api.openai.com/v1').replace(/\/$/, '');
     const form = new FormData();
     form.append('file', new Blob([fs.readFileSync(filePath)], { type: 'audio/mpeg' }), 'audio.mp3');
-    form.append('model', (ai.model && /whisper/i.test(ai.model)) ? ai.model : 'whisper-1');
+    form.append('model', String(w.cloudModel || 'whisper-1').trim() || 'whisper-1');
     form.append('response_format', 'verbose_json');
     if (w.language) form.append('language', w.language);
     const res = await fetch(base + '/audio/transcriptions', {

@@ -23,6 +23,11 @@
   }
 
   const todayKey = () => localDateKey(new Date());
+  const normalizeDailyReviewLimit = (value) => {
+    if (value === undefined || value === null || value === '') return 30;
+    const n = Number(value);
+    return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 30;
+  };
 
   function naturalCompare(a, b) {
     const ax = String(a), bx = String(b);
@@ -94,7 +99,7 @@
   }
 
   const utils = {
-    $, $$, esc, uid, isRtl, fmtTime, localDateKey, todayKey, naturalCompare, toFileUrl, showNotice,
+    $, $$, esc, uid, isRtl, fmtTime, localDateKey, todayKey, normalizeDailyReviewLimit, naturalCompare, toFileUrl, showNotice,
     SPEED_STEPS, stepPlaybackRate, computeLoopTarget, getAdjacentLessons,
   };
   if (typeof module !== 'undefined' && module.exports) {

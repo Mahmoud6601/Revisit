@@ -138,6 +138,17 @@ test('Phase 9: Backup retention pruning, schedule check & non-destructive Smart 
   assert.equal(merged.stats.reviewsPerDay['2026-11-24'], 7);
 });
 
+test('Smart Merge keeps the newer Again review even when an older card has more repetitions', () => {
+  const card = { id: 'f1', front: 'Q', back: 'new answer', repetitions: 1, lastReviewed: '2026-12-20T10:00:00.000Z' };
+  const merged = mergeBackupData(
+    { flashcards: [card], settings: {}, stats: {} },
+    { flashcards: [{ id: 'f1', front: 'Q', back: 'stale answer', repetitions: 8, lastReviewed: '2026-12-19T10:00:00.000Z' }] },
+    () => ({ settings: {}, stats: {}, flashcards: [] })
+  );
+  assert.equal(merged.flashcards[0].back, 'new answer');
+  assert.equal(merged.flashcards[0].repetitions, 1);
+});
+
 test('Phase 9: Activity Heatmap & package.json v2.0.0 asar readiness', () => {
   const html = productivity.heatmapHtml({ [localDateKey()]: 1800 }, 8);
   assert.ok(html.includes('heatmap-grid'));

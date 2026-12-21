@@ -1,0 +1,7 @@
+Revisit 2.0.0
+
+Revisit helps you resume courses, track lesson progress, keep notes, review flashcards, and search transcripts.
+
+Install the Windows installer or portable build from the GitHub Releases page. Course media stays in its original folders. Backups contain app metadata and do not include course media or AI API keys.
+
+For development, use Node.js 22 or newer, run npm ci, then npm test. Start the desktop app with npm start.

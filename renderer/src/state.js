@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const R = (globalThis.__Revisit = globalThis.__Revisit || {});
-  const { $, todayKey, localDateKey, showNotice } = R.utils;
+  const { $, todayKey, localDateKey, showNotice, normalizeDailyReviewLimit } = R.utils;
 
   const state = {
     DB: null,
@@ -103,7 +103,7 @@
 
   function reviewDeckInfo() {
     const allDue = dueCards();
-    const dailyLimit = Math.max(0, Number(state.DB && state.DB.settings && state.DB.settings.dailyReviewLimit) || 30);
+    const dailyLimit = normalizeDailyReviewLimit(state.DB && state.DB.settings && state.DB.settings.dailyReviewLimit);
     const done = reviewedTodayCount();
     if (!dailyLimit || state.ignoreDailyLimit) {
       return { allDue, deck: allDue, dailyLimit, reviewedToday: done, capped: false };

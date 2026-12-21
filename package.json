@@ -1,5 +1,6 @@
 {
   "author": "Revisit",
+  "copyright": "Copyright © 2026 Revisit",
   "build": {
     "appId": "com.revisit.app",
     "asar": true,
@@ -14,6 +15,7 @@
       "preload.js",
       "renderer/**/*",
       "lib/**/*",
+      "START-HERE.txt",
       "package.json"
     ],
     "nsis": {
@@ -24,9 +26,12 @@
       "shortcutName": "Revisit"
     },
     "productName": "Revisit",
+    "executableName": "Revisit",
     "publish": [
       {
         "provider": "github",
+        "owner": "Mahmoud6601",
+        "repo": "Revisit",
         "releaseType": "release"
       }
     ],
@@ -45,15 +50,16 @@
   "description": "Revisit — Learn. Resume. Remember. A Windows desktop app to resume courses exactly where you stopped, keep timestamped notes, capture unknown terms at work, and summarise with AI.",
   "devDependencies": {
     "electron": "^38.0.0",
-    "electron-builder": "^26.0.0",
-    "electron-packager": "^17.1.2"
+    "electron-builder": "^26.0.0"
   },
   "license": "MIT",
   "main": "main.js",
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "name": "revisit",
   "scripts": {
     "dist:win": "electron-builder --win nsis portable",
-    "pack:win": "electron-packager . Revisit --platform=win32 --arch=x64 --out=dist --overwrite",
     "start": "electron .",
     "test": "node --test test/*.test.js"
   },

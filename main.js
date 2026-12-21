@@ -115,6 +115,10 @@ function defaultData() {
 
 let data = defaultData();
 let store = null;
+function requireStore() {
+  if (!store) throw new Error('The database is unavailable. Revisit is in read-only recovery mode.');
+  return store;
+}
 let watchers = new Map(); // courseId -> { watcher, timer }
 let tray = null;
 let isQuitting = false;
@@ -151,12 +155,12 @@ function hasPlaintextAiKeys(settings) {
 function loadData() {
   try {
     store = new RevisitStore(DB_FILE, { cryptoAdapter: safeCrypto });
-    const mig = store.migrateFromLegacyJson(LEGACY_JSON_FILE, defaultData);
-    data = store.loadAll(defaultData);
+    const mig = requireStore().migrateFromLegacyJson(LEGACY_JSON_FILE, defaultData);
+    data = requireStore().loadAll(defaultData);
     for (const f of data.flashcards || []) migrateCard(f);
     return { ok: true, restoredFromBackup: !!mig.restoredFromBackup };
   } catch (e) {
-    try { if (store) store.close(); } catch (_) {}
+    try { if (store) requireStore().close(); } catch (_) {}
     store = null;
     data = defaultData();
     return { ok: false, error: String(e && e.message || e) };
@@ -166,7 +170,7 @@ function loadData() {
 function saveData() {
   try {
     if (!store) return { ok: false, error: 'Store not initialized.' };
-    return store.saveFullSnapshot(data);
+    return requireStore().saveFullSnapshot(data);
   } catch (e) { return { ok: false, error: String(e && e.message || e) }; }
 }
 
@@ -230,8 +234,8 @@ async function rescanCourseAsync(course, notify = true) {
   const scanned = await scanCourseFolderAsync(course.rootPath);
   const { migratedRefs } = applyScanToCourse(course, scanned);
   if (store) {
-    if (migratedRefs) store.saveFullSnapshot(data);
-    else store.syncCourse(course);
+    if (migratedRefs) requireStore().saveFullSnapshot(data);
+    else requireStore().syncCourse(course);
   }
   if (notify && mainWindow) mainWindow.webContents.send('data-changed');
   return course;
@@ -369,7 +373,7 @@ function runAutoBackupIfDue() {
   try {
     exportBackupToFolder(s.backupFolder, s.backupRetention || 7);
     s.lastAutoBackupAt = new Date().toISOString();
-    if (store) store.saveSettings(s);
+    if (store) requireStore().saveSettings(s);
   } catch (_) {}
 }
 
@@ -432,7 +436,7 @@ app.on('before-quit', () => {
   try { globalShortcut.unregisterAll(); } catch (_) {}
   if (tray) { try { tray.destroy(); } catch (_) {} tray = null; }
   closeAllWatchers();
-  if (store) store.close();
+  if (store) requireStore().close();
 });
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin' && (!tray || !(data.settings && data.settings.minimizeToTray) || isQuitting)) app.quit();
@@ -444,6 +448,12 @@ ipcMain.handle('save-data', (_e, next) => {
   if (!store) return { ok: false, error: 'The database is unavailable. Changes were not saved.' };
   const invalid = validateRendererSnapshot(next);
   if (invalid) return { ok: false, error: invalid };
+  for (const note of next.notes || []) {
+    if (!Array.isArray(note.images || []) || (note.images || []).length > 16) return { ok: false, error: 'Invalid note attachments.' };
+    for (const imagePath of note.images || []) {
+      if (!isAllowedLocalPath(imagePath, data, { allowExecutables: false, extraDirs: [ATTACHMENTS_DIR] })) return { ok: false, error: 'Note image must be inside the Revisit attachments folder.' };
+    }
+  }
   if (hasPlaintextAiKeys(next.settings) && !safeCrypto.isAvailable()) return { ok: false, error: 'Secure key storage is unavailable on this system. API keys were not saved.' };
   if (next && typeof next === 'object') {
     delete next._roadmap;
@@ -477,8 +487,8 @@ ipcMain.handle('save-data', (_e, next) => {
 ipcMain.handle('reset-all', () => {
   closeAllWatchers();
   const keepSettings = data.settings;
-  if (store) store.resetAll(keepSettings);
-  data = store ? store.loadAll(defaultData) : { ...defaultData(), settings: keepSettings };
+  if (store) requireStore().resetAll(keepSettings);
+  data = store ? requireStore().loadAll(defaultData) : { ...defaultData(), settings: keepSettings };
   return { ok: true, data: getRendererState() };
 });
 
@@ -495,7 +505,7 @@ ipcMain.handle('lesson-progress', (_e, payload) => {
     if (typeof pdfPage === 'number' && pdfPage >= 1) it.pdfPage = Math.floor(pdfPage);
   }
   const today = localTodayKey();
-  const res = store.updateLessonProgress({
+  const res = requireStore().updateLessonProgress({
     courseId, itemId, positionSec, duration, completed, lastOpenedAt, pdfPage,
     watchDeltaSec: (typeof watchDeltaSec === 'number' && watchDeltaSec > 0) ? watchDeltaSec : 0,
     todayKey: today,
@@ -509,11 +519,12 @@ ipcMain.handle('lesson-completed', (_e, courseId, itemId, completed) => {
   const it = c && (c.items || []).find((i) => i.id === itemId);
   if (!it) return { ok: false, error: 'Lesson not found.' };
   it.completed = !!completed;
-  store.setLessonCompleted(courseId, itemId, it.completed);
+  requireStore().setLessonCompleted(courseId, itemId, it.completed);
   return { ok: true, _roadmap: computeRoadmap() };
 });
 
 ipcMain.handle('note-create', (_e, input) => {
+  if (!store) return { ok: false, error: 'The database is unavailable. Notes were not saved.' };
   const text = String((input && input.text) || '').trim();
   if (!text) return { ok: false, error: 'Write the note first.' };
   const courseId = (input && input.courseId) || null;
@@ -529,9 +540,10 @@ ipcMain.handle('note-create', (_e, input) => {
     images: Array.isArray(input && input.images) ? input.images : [],
     createdAt: new Date().toISOString(),
   };
+  if (note.images.length > 16 || note.images.some((p) => !isAllowedLocalPath(p, data, { allowExecutables: false, extraDirs: [ATTACHMENTS_DIR] }))) return { ok: false, error: 'Note images must be stored in the Revisit attachments folder.' };
   data.notes = data.notes || [];
   data.notes.push(note);
-  store.addNote(note);
+  requireStore().addNote(note);
 
   const extracted = extractCommandsFromText(text, { courseId, itemId });
   const existingSet = new Set((data.commands || []).map((c) => c.command));
@@ -553,13 +565,13 @@ ipcMain.handle('note-create', (_e, input) => {
       addedCmds.push(cmd);
     }
   }
-  if (addedCmds.length) store.addCommands(addedCmds);
+  if (addedCmds.length) requireStore().addCommands(addedCmds);
   return { ok: true, note, commandsAdded: addedCmds };
 });
 
 ipcMain.handle('note-delete', (_e, noteId) => {
   data.notes = (data.notes || []).filter((n) => n.id !== noteId);
-  store.deleteNote(noteId);
+  requireStore().deleteNote(noteId);
   return { ok: true };
 });
 
@@ -567,8 +579,8 @@ ipcMain.handle('flashcard-grade', (_e, cardId, grade) => {
   const card = (data.flashcards || []).find((f) => f.id === cardId);
   if (!card) return { ok: false, error: 'Flashcard not found.' };
   gradeCard(card, grade);
-  store.updateFlashcardSchedule(card);
-  const stRes = store.recordFlashcardReview(localDateKey());
+  requireStore().updateFlashcardSchedule(card);
+  const stRes = requireStore().recordFlashcardReview(localDateKey());
   if (stRes && stRes.stats) data.stats = stRes.stats;
   return { ok: true, card, stats: data.stats };
 });
@@ -638,7 +650,7 @@ ipcMain.handle('flashcards-generate', async (_e, opts) => {
     if (existing) {
       if (g.back && existing.back !== g.back) {
         existing.back = g.back;
-        store.upsertFlashcard(existing);
+        requireStore().upsertFlashcard(existing);
       }
     } else {
       const card = {
@@ -656,7 +668,7 @@ ipcMain.handle('flashcards-generate', async (_e, opts) => {
       };
       data.flashcards.push(card);
       byFront.set(key, card);
-      store.upsertFlashcard(card);
+      requireStore().upsertFlashcard(card);
       added++;
     }
   }
@@ -686,7 +698,7 @@ ipcMain.handle('commands-rescan', () => {
       }
     }
   }
-  if (addedCmds.length) store.addCommands(addedCmds);
+  if (addedCmds.length) requireStore().addCommands(addedCmds);
   return { ok: true, added: addedCmds.length, commands: data.commands };
 });
 
@@ -704,13 +716,13 @@ ipcMain.handle('command-add', (_e, input) => {
   };
   data.commands = data.commands || [];
   data.commands.push(cmd);
-  store.addCommands([cmd]);
+  requireStore().addCommands([cmd]);
   return { ok: true, command: cmd, commands: data.commands };
 });
 
 ipcMain.handle('command-delete', (_e, id) => {
   data.commands = (data.commands || []).filter((c) => c.id !== id);
-  store.deleteCommand(id);
+  requireStore().deleteCommand(id);
   return { ok: true };
 });
 
@@ -730,7 +742,7 @@ ipcMain.handle('capture-add-text', (_e, text, source = 'quick') => {
         createdAt: new Date().toISOString(),
       };
       data.captureInbox.push(item);
-      store.addCaptureItem(item);
+      requireStore().addCaptureItem(item);
       added++;
     }
   }
@@ -751,7 +763,7 @@ ipcMain.handle('capture-confirm', (_e, id, kind) => {
     };
     data.terms = data.terms || [];
     data.terms.push(t);
-    store.upsertTerm(t);
+    requireStore().upsertTerm(t);
   } else if (kind === 'link') {
     const w = {
       id: 'w-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
@@ -763,7 +775,7 @@ ipcMain.handle('capture-confirm', (_e, id, kind) => {
     };
     data.watchLater = data.watchLater || [];
     data.watchLater.push(w);
-    store.addWatchLater(w);
+    requireStore().addWatchLater(w);
   } else {
     const n = {
       id: 'n-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
@@ -778,10 +790,10 @@ ipcMain.handle('capture-confirm', (_e, id, kind) => {
     };
     data.notes = data.notes || [];
     data.notes.push(n);
-    store.addNote(n);
+    requireStore().addNote(n);
   }
   item.status = 'done';
-  store.setCaptureStatus(id, 'done');
+  requireStore().setCaptureStatus(id, 'done');
   return { ok: true, data: getRendererState() };
 });
 
@@ -789,14 +801,14 @@ ipcMain.handle('capture-dismiss', (_e, id) => {
   const item = (data.captureInbox || []).find((x) => x.id === id);
   if (item) {
     item.status = 'done';
-    store.setCaptureStatus(id, 'done');
+    requireStore().setCaptureStatus(id, 'done');
   }
   return { ok: true };
 });
 
 ipcMain.handle('search-all', (_e, query) => {
   if (!store) return { ok: true, results: [] };
-  return { ok: true, results: store.search(query, 60) };
+  return { ok: true, results: requireStore().search(query, 60) };
 });
 
 ipcMain.handle('save-settings', (_e, partial) => {
@@ -821,7 +833,7 @@ ipcMain.handle('save-settings', (_e, partial) => {
   restoreMaskedSecrets(tmpWrap, data);
   if (hasPlaintextAiKeys(tmpWrap.settings) && !safeCrypto.isAvailable()) return { ok: false, error: 'Secure key storage is unavailable on this system. API keys were not saved.' };
   data.settings = tmpWrap.settings;
-  store.saveSettings(data.settings);
+  requireStore().saveSettings(data.settings);
   if (partial && 'globalShortcut' in partial) registerCaptureShortcut();
   return { ok: true, settings: getRendererState().settings, _roadmap: computeRoadmap() };
 });
@@ -839,7 +851,7 @@ ipcMain.handle('add-course', async (_e, rootPath) => {
   const course = { id: 'c-' + Date.now().toString(36), name: scanned.name, rootPath, onlineLinks: [], items: [], missing: false };
   applyScanToCourse(course, scanned);
   data.courses.push(course);
-  if (store) store.syncCourse(course);
+  if (store) requireStore().syncCourse(course);
   watchCourse(course);
   return { ok: true, course };
 });
@@ -853,7 +865,7 @@ ipcMain.handle('rescan-course', async (_e, courseId) => {
 ipcMain.handle('rename-course', (_e, courseId, newName) => {
   const r = renameCourseInData(data, courseId, newName);
   if (!r.ok) return r;
-  if (store) store.syncCourse(r.course);
+  if (store) requireStore().syncCourse(r.course);
   return { ok: true, course: r.course, oldName: r.oldName, newName: r.newName };
 });
 // v1.0.1 — Remove: deletes only the app's index entry + its notes and
@@ -862,7 +874,7 @@ ipcMain.handle('remove-course', (_e, courseId) => {
   const r = removeCourseFromData(data, courseId);
   if (!r.ok) return r;
   closeWatcher(courseId);
-  if (store) store.removeCourse(courseId);
+  if (store) requireStore().removeCourse(courseId);
   return r;
 });
 // v1.0.1 — Ask Muse: opens Muse in the DEFAULT browser (never an in-app
@@ -954,7 +966,7 @@ ipcMain.handle('export-backup', async (_e, folder) => {
   try {
     const out = exportBackupToFolder(folder);
     data.settings.lastAutoBackupAt = new Date().toISOString();
-    if (store) store.saveSettings(data.settings);
+    if (store) requireStore().saveSettings(data.settings);
     return { ok: true, path: out };
   } catch (err) { return { ok: false, error: String(err && err.message || err) }; }
 });
@@ -1213,7 +1225,7 @@ ipcMain.handle('transcribe-lesson', async (_e, courseId, itemId) => {
 
     if (text.length < 20) return { ok: false, error: 'Transcription came back empty.' };
     it.transcript = { text, source: mode === 'local' ? 'local-whisper' : 'ai', date: localTodayKey(), segments };
-    if (store) store.upsertTranscript(c.id, it.id, it.transcript);
+    if (store) requireStore().upsertTranscript(c.id, it.id, it.transcript);
     sendTranscribeProgress({ courseId, itemId, stage: 'done', pct: 100, message: 'Transcript saved!' });
     return { ok: true, text, words: text.split(/\s+/).length, segments };
   } catch (err) {
@@ -1239,7 +1251,7 @@ ipcMain.handle('import-transcript', async (_e, courseId, itemId) => {
     const it = c && (c.items || []).find((i) => i.id === itemId);
     if (!it) return { ok: false, error: 'Lesson not found.' };
     it.transcript = { text: parsed.text, source: 'import', date: localTodayKey(), fileName: path.basename(file), segments: parsed.segments || [] };
-    if (store) store.upsertTranscript(c.id, it.id, it.transcript);
+    if (store) requireStore().upsertTranscript(c.id, it.id, it.transcript);
     return { ok: true, text: parsed.text, words: parsed.words, segments: it.transcript.segments };
   } catch (err) { return { ok: false, error: String(err && err.message || err) }; }
 });
@@ -1251,7 +1263,7 @@ ipcMain.handle('save-transcript-text', async (_e, courseId, itemId, text) => {
   const it = c && (c.items || []).find((i) => i.id === itemId);
   if (!it) return { ok: false, error: 'Lesson not found.' };
   it.transcript = { text: parsed.text, source: 'paste', date: localTodayKey(), segments: parsed.segments || [] };
-  if (store) store.upsertTranscript(c.id, it.id, it.transcript);
+  if (store) requireStore().upsertTranscript(c.id, it.id, it.transcript);
   return { ok: true, text: parsed.text, words: parsed.words, segments: it.transcript.segments };
 });
 
@@ -1271,7 +1283,7 @@ ipcMain.handle('extract-pdf-text', async (_e, courseId, itemId) => {
     fileName: it.fileName || path.basename(it.path),
     segments: [],
   };
-  if (store) store.upsertTranscript(c.id, it.id, it.transcript);
+  if (store) requireStore().upsertTranscript(c.id, it.id, it.transcript);
   return { ok: true, text: res.text, numPages: res.numPages, words: res.words };
 });
 
@@ -1324,7 +1336,7 @@ ipcMain.handle('export-flashcards-anki', async (_e, format = 'apkg') => {
 
 // ---- Phase 9: Pomodoro stats, Roadmap JSON Presets & Auto-Updater ----
 ipcMain.handle('record-pomodoro-session', (_e, minutes = 25) => {
-  const res = store.recordStudyMinutes(minutes, localDateKey());
+  const res = requireStore().recordStudyMinutes(minutes, localDateKey());
   if (res && res.stats) data.stats = res.stats;
   return { ok: true, stats: data.stats };
 });
@@ -1359,7 +1371,7 @@ ipcMain.handle('import-roadmap-preset', async () => {
     const parsed = parsePresetJson(fs.readFileSync(r.filePaths[0], 'utf8'));
     if (!parsed.ok) return parsed;
     data.settings.roadmapStages = parsed.stages;
-    if (store) store.saveSettings(data.settings);
+    if (store) requireStore().saveSettings(data.settings);
     return { ok: true, settings: getRendererState().settings, _roadmap: computeRoadmap(), count: parsed.stages.length };
   } catch (err) {
     return { ok: false, error: String((err && err.message) || err) };
@@ -1463,7 +1475,7 @@ ipcMain.handle('read-capture-inbox', async () => {
       if (!data.captureInbox.some((x) => x.text === p.text && x.kind === p.kind)) {
         const capItem = { id: 'cap-' + Date.now().toString(36) + '-' + added, text: p.text, kind: p.kind, title: p.title, status: 'pending', source: 'file', createdAt: new Date().toISOString() };
         data.captureInbox.push(capItem);
-        if (store) store.addCaptureItem(capItem);
+        if (store) requireStore().addCaptureItem(capItem);
         added++;
       }
     }

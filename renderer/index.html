@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' file: data:; media-src 'self' file:; frame-src 'self' file:; object-src 'self' file:; connect-src 'none'; base-uri 'none'; form-action 'none';">
+<title>Revisit — Learn. Resume. Remember.</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar">
+    <div class="logo">↻ <span>Revisit</span><small>Learn. Resume. Remember.</small></div>
+    <nav id="nav">
+      <div class="nav-section">Learn</div>
+      <button data-view="dashboard" class="active">🏠 Dashboard</button>
+      <button data-view="courses">📚 Courses <span class="count" id="navCourseCount"></span></button>
+      <button data-view="review">📚 Review <span class="count" id="navDueCount"></span></button>
+      <div class="nav-section">Capture</div>
+      <button data-view="terms">💡 Terms <span class="count" id="navTermCount"></span></button>
+      <button data-view="watchlater">⏱ Watch Later <span class="count" id="navWatchCount"></span></button>
+      <button data-view="tools">🧰 Tools</button>
+      <div class="nav-section">More</div>
+      <button data-view="askmuse">💬 Ask Muse</button>
+      <button data-view="search">🔍 Search</button>
+      <button data-view="settings">⚙️ Settings</button>
+    </nav>
+    <div class="sidebar-goal">
+      <div class="goal-label">Today's goal</div>
+      <div class="goal-ring"><span id="goalText">0 / 30 min</span></div>
+      <div class="goal-sub" id="streakText">🔥 0-day streak</div>
+    </div>
+    <div id="pomodoroBox" class="sidebar-pomo"></div>
+    <button id="themeToggle" class="theme-btn">🌙 Dark mode</button>
+  </aside>
+  <main id="main">
+    <div id="noticeBar" class="notice hidden"></div>
+    <div id="view"></div>
+  </main>
+</div>
+
+<!-- Quick capture: always one click away (v1.0.2) — term, link or note -->
+<button id="quickCaptureBtn" title="Capture fast: a term, a link or a note.">+ Capture</button>
+<button id="quickTermBtn" title="Heard a new term at work? Capture it fast.">+ Term</button>
+<div id="captureModal" class="modal hidden">
+  <div class="modal-card">
+    <h3>📥 Quick capture</h3>
+    <p class="muted">One line: a term (<span class="kbd">ArgoCD</span>), a link (<span class="kbd">https://…</span>), or <span class="kbd">note: …</span>. It goes to your Capture Inbox — confirm it into Terms / Watch Later / Notes from there.</p>
+    <input id="captureInput" placeholder="ArgoCD, https://…, or note: …" autocomplete="off">
+    <div class="row">
+      <button id="captureSaveBtn" class="btn primary">Save to inbox</button>
+      <button id="captureCloseBtn" class="btn ghost">Close</button>
+    </div>
+  </div>
+</div>
+<div id="quickTermModal" class="modal hidden">
+  <div class="modal-card">
+    <h3>💡 Heard a new term?</h3>
+    <p class="muted">Type the name. Revisit will build a short brief for it — definition, what it's for, an example, and where to learn it.</p>
+    <input id="quickTermInput" placeholder="e.g. ArgoCD, Terraform, Helm…" autocomplete="off">
+    <div class="row">
+      <button id="quickTermSave" class="btn primary">Save term</button>
+      <button id="quickTermAi" class="btn">✨ Generate brief with AI</button>
+      <button id="quickTermClose" class="btn ghost">Close</button>
+    </div>
+    <div id="quickTermResult" class="muted"></div>
+  </div>
+</div>
+
+<!-- Generic confirm / rename modal (v1.0.1): rename a course, confirm removal -->
+<div id="confirmModal" class="modal hidden">
+  <div class="modal-card">
+    <h3 id="confirmTitle">Confirm</h3>
+    <p id="confirmMsg" class="muted" style="white-space:pre-wrap"></p>
+    <input id="confirmInput" placeholder="New name…" autocomplete="off">
+    <textarea id="confirmTextarea" class="hidden" placeholder="Paste text here…" style="width:100%;min-height:140px;margin:10px 0"></textarea>
+    <div class="row">
+      <button id="confirmOk" class="btn primary">Confirm</button>
+      <button id="confirmCancel" class="btn ghost">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Lightbox modal for full-size note screenshots (Phase 5) -->
+<div id="lightboxModal" class="modal hidden">
+  <div class="modal-card lightbox-card">
+    <img id="lightboxImg" alt="Note screenshot">
+    <div class="row" style="justify-content:flex-end;margin-top:10px">
+      <button id="lightboxCloseBtn" class="btn primary">Close</button>
+    </div>
+  </div>
+</div>
+
+<script src="src/utils.js"></script>
+<script src="src/state.js"></script>
+<script src="src/components/modals.js"></script>
+<script src="src/components/player.js"></script>
+<script src="src/components/transcript.js"></script>
+<script src="src/components/chat.js"></script>
+<script src="src/components/markdown.js"></script>
+<script src="src/components/productivity.js"></script>
+<script src="src/views/dashboard.js"></script>
+<script src="src/views/courses.js"></script>
+<script src="src/views/terms.js"></script>
+<script src="src/views/review.js"></script>
+<script src="src/views/tools.js"></script>
+<script src="src/actions/courses.js"></script>
+<script src="src/actions/study.js"></script>
+<script src="src/main.js"></script>
+</body>
+</html>

@@ -9,6 +9,7 @@ const { removeCourseFromData } = require('../lib/course-ops');
 const { parseTranscriptText } = require('../lib/transcript');
 const { parseInboxLines } = require('../lib/inbox');
 const { isSafeAiEndpoint } = require('../lib/security');
+const { validateRendererSnapshot } = require('../lib/validation');
 
 test('AI endpoint validation only accepts HTTPS or local HTTP endpoints', () => {
   assert.equal(isSafeAiEndpoint('https://api.example.test/v1'), true);
@@ -18,6 +19,16 @@ test('AI endpoint validation only accepts HTTPS or local HTTP endpoints', () => 
   assert.equal(isSafeAiEndpoint('file:///tmp/endpoint'), false);
   assert.equal(isSafeAiEndpoint('not a url'), false);
   assert.equal(isSafeAiEndpoint(''), true);
+});
+
+test('main-process snapshot validation rejects malformed collections, paths, endpoints, and oversized transcripts', () => {
+  assert.equal(validateRendererSnapshot({ courses: 'not-an-array' }), 'Invalid save payload. courses must be a list.');
+  assert.equal(validateRendererSnapshot({ courses: [{ id: 'c1', name: 'Course', rootPath: 'relative' }] }), 'Invalid course data or root path.');
+  assert.equal(validateRendererSnapshot({ settings: { ai: { openaiBaseUrl: 'http://api.example.test' } } }), 'AI endpoints must use HTTPS or localhost.');
+  const longText = 'x'.repeat(5_000_001);
+  const oversized = { courses: [{ id: 'c1', name: 'Course', rootPath: path.resolve('course'), items: [{ id: 'i1', title: 'Lesson', transcript: { text: longText } }] }] };
+  assert.equal(validateRendererSnapshot(oversized), 'Transcript exceeds the supported size.');
+  assert.equal(validateRendererSnapshot({ courses: [{ id: 'c1', name: 'Course', rootPath: path.resolve('course'), items: [] }] }), null);
 });
 
 test('scanCourseFolder: relative-path id stability across moved folders & subfolder day grouping', () => {

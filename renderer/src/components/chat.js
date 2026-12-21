@@ -24,7 +24,7 @@
       }
       const modeTag = m.mode ? ` <span class="small muted">(${esc(m.mode)})</span>` : '';
       const body = m.error
-        ? `<span style="color:var(--red)">⚠ ${esc(m.error)}</span>`
+        ? `${m.content ? `<div>${esc(m.content)}</div>` : ''}<span style="color:var(--red)">⚠ ${esc(m.error)}</span>`
         : esc(m.content || (m.streaming ? 'Thinking…' : ''));
       return `<div class="msg chat-msg-ai${isRtl(m.content) ? ' rtl' : ''}" data-msg-id="${esc(m.id)}">
         <b>Revisit AI${modeTag}</b>
@@ -87,6 +87,8 @@
     if (!input) return;
     const text = input.value.trim();
     if (!text) return;
+    const last = (state.chatHistory || [])[state.chatHistory.length - 1];
+    if (last && last.role === 'user') return;
 
     const reqId = String(Date.now()) + '-' + Math.random().toString(36).slice(2, 6);
     state.chatHistory = state.chatHistory || [];
@@ -145,6 +147,7 @@
       });
     } else if (ev.type === 'error') {
       finishTurn(ev.requestId, {
+        content: msg.content || ev.reply || '',
         error: ev.error || 'AI request failed.',
         citations: ev.citations || msg.citations || [],
       });

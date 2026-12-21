@@ -21,7 +21,6 @@ contextBridge.exposeInMainWorld('revisit', {
   importBackup: (opts) => ipcRenderer.invoke('import-backup', opts),
   aiSummarize: (text) => ipcRenderer.invoke('ai-summarize', text),
   aiTermBrief: (name) => ipcRenderer.invoke('ai-term-brief', name),
-  aiChat: (messages) => ipcRenderer.invoke('ai-chat', messages),
   aiChatStream: (payload) => ipcRenderer.invoke('ai-chat-stream', payload),
   aiChatStop: () => ipcRenderer.invoke('ai-chat-stop'),
   onAiChatEvent: (fn) => {

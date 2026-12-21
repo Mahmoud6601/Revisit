@@ -32,6 +32,9 @@ test('Phase 7: isAiConfigured & resolveOpenAIEndpoint support local Ollama and L
   const lm = resolveOpenAIEndpoint({ provider: 'lm-studio', openaiBaseUrl: 'http://localhost:1234/v1/', model: 'qwen2.5' });
   assert.equal(lm.baseUrl, 'http://localhost:1234/v1');
   assert.equal(lm.model, 'qwen2.5');
+  const switched = resolveOpenAIEndpoint({ provider: 'openai-compatible', openaiBaseUrl: '', model: '', baseUrls: { ollama: 'http://127.0.0.1:11434/v1', 'openai-compatible': 'https://api.example.test/v1' }, models: { ollama: 'llama3.2', 'openai-compatible': 'gpt-test' } });
+  assert.equal(switched.baseUrl, 'https://api.example.test/v1');
+  assert.equal(switched.model, 'gpt-test');
 });
 
 test('Phase 7: extractProviderError extracts structured JSON or plain errors cleanly', () => {

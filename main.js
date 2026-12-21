@@ -637,7 +637,7 @@ ipcMain.handle('flashcards-generate', async (_e, opts) => {
       return { ok: false, error: 'Add some notes, transcripts, or terms before generating AI flashcards.' };
     }
     try {
-      const prompt = 'Create 8 to 12 concise study flashcards as a JSON array ONLY (no markdown fences). Each item: {"front":"clear question or concept","back":"concise accurate answer"}. Focus on key technical facts.\n\nStudy material:\n' + material.slice(0, 10000);
+      const prompt = 'Create 8 to 12 concise study flashcards as a JSON array ONLY (no markdown fences). Each item: {"front":"clear question or concept","back":"concise accurate answer"}. Focus on key technical facts.\n\nStudy material:\n' + material;
       const raw = await aiText(ai, prompt);
       const aiCards = parseAiFlashcardsJson(raw);
       if (aiCards.length) {
@@ -846,6 +846,11 @@ ipcMain.handle('save-settings', (_e, partial) => {
   const nextSettings = { ...defaultData().settings, ...(data.settings || {}), ...(partial || {}) };
   if (partial && partial.ai) {
     nextSettings.ai = { ...defaultData().settings.ai, ...((data.settings && data.settings.ai) || {}), ...partial.ai };
+    const provider = nextSettings.ai.provider || 'openai-compatible';
+    nextSettings.ai.models = { ...(((data.settings || {}).ai || {}).models || {}), ...((partial.ai && partial.ai.models) || {}) };
+    nextSettings.ai.baseUrls = { ...(((data.settings || {}).ai || {}).baseUrls || {}), ...((partial.ai && partial.ai.baseUrls) || {}) };
+    if (partial.ai.model) nextSettings.ai.models[provider] = partial.ai.model;
+    if (partial.ai.openaiBaseUrl) nextSettings.ai.baseUrls[provider] = partial.ai.openaiBaseUrl;
   }
   if (partial && partial.whisper) {
     nextSettings.whisper = { ...defaultData().settings.whisper, ...((data.settings && data.settings.whisper) || {}), ...partial.whisper };
@@ -1605,17 +1610,17 @@ ipcMain.handle('ai-summarize', async (_e, text) => {
   const bilingualInstruction = 'Summarise the following in BOTH Arabic and English. Short bullet lines only, max 8 bullets per language. Put the Arabic section first under "العربية:" then English under "English:".\n\n';
   try {
     if (aiConfigured(ai) && src.length > 9000) {
-      const chunks = splitTextForMapReduce(src, 8000, 350).slice(0, 10);
+      const chunks = splitTextForMapReduce(src, 8000, 350);
       const partials = [];
       for (let i = 0; i < chunks.length; i++) {
         const p = await aiText(ai, `Extract the key technical facts, commands, and takeaways from part ${i + 1} of ${chunks.length} as concise bullet points:\n\n` + chunks[i]);
         if (p && p.trim()) partials.push(p.trim());
       }
-      const combined = partials.join('\n\n').slice(0, 12000);
+      const combined = partials.join('\n\n');
       const out = await aiText(ai, bilingualInstruction + combined);
       return { ok: true, summary: out, mode: 'ai-map-reduce', chunks: chunks.length };
     }
-    const out = await aiText(ai, bilingualInstruction + src.slice(0, 12000));
+    const out = await aiText(ai, bilingualInstruction + src);
     return { ok: true, summary: out, mode: 'ai' };
   } catch (err) {
     const lines = offlineSummary(text, 6);
@@ -1634,17 +1639,6 @@ ipcMain.handle('ai-term-brief', async (_e, termName) => {
     return { ok: false, error: String(err && err.message || err), mode: 'offline', hint: 'No AI key configured. Fill the brief in manually, or add a key / Ollama in Settings.' };
   }
 });
-ipcMain.handle('ai-chat', async (_e, messages) => {
-  const ai = data.settings.ai || {};
-  try {
-    let out;
-    if (ai.provider === 'gemini') out = await callGemini(ai, messages.map((m) => m.role + ': ' + m.content).join('\n'));
-    else if (ai.provider === 'anthropic') out = await callAnthropic(ai, messages.map((m) => m.content).join('\n'));
-    else out = await callOpenAICompatible(ai, messages);
-    return { ok: true, reply: out };
-  } catch (err) { return { ok: false, error: String(err && err.message || err) }; }
-});
-
 let activeChatTask = null;
 function sendAiChatEvent(payload) {
   try {
@@ -1743,6 +1737,7 @@ ipcMain.handle('ai-chat-stream', async (_e, payload) => {
       } catch (_) {}
       fullReply = String(reply || '');
       if (fullReply) sendAiChatEvent({ requestId, type: 'delta', text: fullReply });
+      if (!String(fullReply || '').trim()) throw new Error('AI returned an empty reply.');
       sendAiChatEvent({ requestId, type: 'done', mode: 'ai', reply: fullReply, citations });
       return { ok: true, mode: 'ai', reply: fullReply, citations };
     }
@@ -1769,6 +1764,7 @@ ipcMain.handle('ai-chat-stream', async (_e, payload) => {
         sendAiChatEvent({ requestId, type: 'delta', text: delta });
       }
     }
+    if (!String(fullReply || '').trim()) throw new Error('AI returned an empty reply.');
     sendAiChatEvent({ requestId, type: 'done', mode: 'ai', reply: fullReply, citations });
     return { ok: true, mode: 'ai', reply: fullReply, citations };
   } catch (err) {
@@ -1777,8 +1773,8 @@ ipcMain.handle('ai-chat-stream', async (_e, payload) => {
       sendAiChatEvent({ requestId, type: 'done', mode: 'stopped', reply: fullReply, citations, stopped: true });
       return { ok: true, stopped: true, reply: fullReply, citations };
     }
-    sendAiChatEvent({ requestId, type: 'error', error: msg, citations });
-    return { ok: false, error: msg, citations };
+    sendAiChatEvent({ requestId, type: 'error', error: msg, reply: fullReply, citations });
+    return { ok: false, error: msg, reply: fullReply, citations };
   } finally {
     clearTimeout(timeoutTimer);
     if (activeChatTask === task) activeChatTask = null;

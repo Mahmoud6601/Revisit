@@ -306,7 +306,7 @@
       if ($('#setMinimizeTray')) partial.minimizeToTray = !!$('#setMinimizeTray').checked;
       if ($('#autoBackupFreq')) partial.autoBackupFrequency = $('#autoBackupFreq').value;
       if ($('#backupRetention')) partial.backupRetention = Math.max(1, Number($('#backupRetention').value) || 7);
-      if ($('#aiProvider')) partial.ai = { provider: $('#aiProvider').value, openaiBaseUrl: $('#aiBase').value.trim(), openaiKey: $('#aiKey').value.trim(), geminiKey: $('#aiGemini').value.trim(), anthropicKey: $('#aiAnthropic').value.trim(), model: $('#aiModel').value.trim() };
+      if ($('#aiProvider')) { const provider = $('#aiProvider').value; partial.ai = { provider, openaiBaseUrl: $('#aiBase').value.trim(), openaiKey: $('#aiKey').value.trim(), geminiKey: $('#aiGemini').value.trim(), anthropicKey: $('#aiAnthropic').value.trim(), model: $('#aiModel').value.trim(), models: { ...(((state.DB.settings || {}).ai || {}).models || {}), [provider]: $('#aiModel').value.trim() }, baseUrls: { ...(((state.DB.settings || {}).ai || {}).baseUrls || {}), [provider]: $('#aiBase').value.trim() } }; }
       if ($('#whisperMode')) partial.whisper = { mode: $('#whisperMode').value, localBin: ($('#whisperBin') || {}).value.trim() || '', localModel: ($('#whisperModel') || {}).value.trim() || '', language: ($('#whisperLang') || {}).value.trim() || '' };
       if ($('#backupFolder')) partial.backupFolder = $('#backupFolder').value.trim();
       if ($('#captureInboxFile')) partial.captureInboxFile = $('#captureInboxFile').value.trim();

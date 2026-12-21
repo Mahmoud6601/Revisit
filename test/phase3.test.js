@@ -145,6 +145,37 @@ test('RevisitStore: WAL mode, JSON migration, granular progress/notes, and FTS5 
   }
 });
 
+test('course scans report child read errors instead of returning a destructive partial snapshot', async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'revisit-partial-scan-'));
+  const root = path.join(tmp, 'course');
+  const child = path.join(root, 'Day 01');
+  fs.mkdirSync(child, { recursive: true });
+  fs.writeFileSync(path.join(child, 'lesson.mp4'), 'video');
+  const originalSync = fs.readdirSync;
+  const originalAsync = fs.promises.readdir;
+  try {
+    fs.readdirSync = function (target, ...args) {
+      if (path.resolve(String(target)) === path.resolve(child)) throw Object.assign(new Error('temporary read failure'), { code: 'EACCES' });
+      return originalSync.call(this, target, ...args);
+    };
+    const syncResult = scanCourseFolder(root);
+    assert.equal(syncResult.error, 'partial');
+    assert.deepEqual(syncResult.items, []);
+
+    fs.promises.readdir = async function (target, ...args) {
+      if (path.resolve(String(target)) === path.resolve(child)) throw Object.assign(new Error('temporary read failure'), { code: 'EACCES' });
+      return originalAsync.call(this, target, ...args);
+    };
+    const asyncResult = await scanCourseFolderAsync(root);
+    assert.equal(asyncResult.error, 'partial');
+    assert.deepEqual(asyncResult.items, []);
+  } finally {
+    fs.readdirSync = originalSync;
+    fs.promises.readdir = originalAsync;
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('scanCourseFolderAsync matches scanCourseFolder output', async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'revisit-async-scan-'));
   try {

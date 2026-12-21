@@ -167,8 +167,13 @@ function saveData() {
 }
 
 function applyScanToCourse(course, scanned) {
-  if (scanned.error) { course.missing = true; return { course, migratedRefs: false }; }
+  if (scanned.error) {
+    if (scanned.error === 'missing') course.missing = true;
+    else course.scanWarning = scanned.error;
+    return { course, migratedRefs: false };
+  }
   course.missing = false;
+  delete course.scanWarning;
   course.name = applyScannedName(course, scanned.name);
   const oldItems = course.items || [];
   const old = new Map(oldItems.map((i) => [i.id, i]));
@@ -250,10 +255,20 @@ function watchCourse(course) {
       if (entry.timer) clearTimeout(entry.timer);
       entry.timer = setTimeout(() => {
         entry.timer = null;
-        rescanCourseAsync(course, true).catch(() => {});
+        const currentCourse = (data.courses || []).find((c) => c.id === course.id);
+        if (!currentCourse) return;
+        rescanCourseAsync(currentCourse, true).catch((err) => {
+          currentCourse.scanWarning = String(err && err.message || err);
+          if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('data-changed');
+        });
       }, 1000);
     };
-    w.on('add', onChange).on('unlink', onChange).on('addDir', onChange).on('unlinkDir', onChange);
+    w.on('add', onChange).on('change', onChange).on('unlink', onChange).on('addDir', onChange).on('unlinkDir', onChange);
+    w.on('error', (err) => {
+      const currentCourse = (data.courses || []).find((c) => c.id === course.id);
+      if (currentCourse) currentCourse.scanWarning = String(err && err.message || err);
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('data-changed');
+    });
     watchers.set(course.id, entry);
   } catch (_) { /* watching is best-effort; manual Rescan always works */ }
 }

@@ -17,6 +17,8 @@
     flashIndex: 0,
     flashFlipped: false,
     flashDeck: [],
+    flashCourseId: '',
+    pdfPageCount: 0,
     askCtx: { courseId: null, itemId: null, termId: null },
     askPrompt: '',
     reviewTab: 'flashcards',
@@ -200,6 +202,7 @@
       state.playerKeyHandler = null;
     }
     if (state.currentPersistFn) {
+      try { state.currentPersistFn(); } catch (_) {}
       window.removeEventListener('beforeunload', state.currentPersistFn);
       state.currentPersistFn = null;
     }

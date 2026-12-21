@@ -10,7 +10,16 @@ const { ROADMAP_PRESETS, getPresetStages, parsePresetJson } = require('../lib/ro
 const { INTERVIEW_BANK, BANK_TOPICS } = require('../lib/interview');
 const { isBackupDue, pruneOldBackups, mergeBackupData, readLatestValidBackup } = require('../lib/backup-sync');
 const { RevisitStore } = require('../lib/store');
+const { calcStreak } = require('../lib/store');
 const productivity = require('../renderer/src/components/productivity');
+
+test('Phase 9: streak uses the configured daily goal and remains current until today ends', () => {
+  const days = { '2026-11-23': 30 * 60, '2026-11-24': 30 * 60 };
+  assert.equal(calcStreak(days, 30, '2026-11-25'), 2);
+  assert.equal(calcStreak({ ...days, '2026-11-25': 29 * 60 }, 30, '2026-11-25'), 2);
+  assert.equal(calcStreak({ ...days, '2026-11-25': 30 * 60 }, 30, '2026-11-25'), 3);
+  assert.equal(calcStreak({ '2026-11-24': 45 * 60 }, 45, '2026-11-25'), 1);
+});
 
 test('Phase 9: FSRS scheduling updates stability/difficulty/lapses & enforces daily limit', () => {
   const card = migrateCard({ id: 'f1', front: 'Q', back: 'A' });

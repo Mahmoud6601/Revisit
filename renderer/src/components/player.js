@@ -310,6 +310,19 @@
         document.addEventListener('keydown', state.playerKeyHandler);
       }
     } else if (document.querySelector('.pdf-frame')) {
+      const pdfCourseId = state.currentCourseId;
+      const pdfItemId = state.currentItemId;
+      const pdfItem = ((state.DB.courses || []).find((x) => x.id === pdfCourseId) || {}).items;
+      const currentPdfItem = (pdfItem || []).find((x) => x.id === pdfItemId);
+      state.pdfPageCount = Number((currentPdfItem || {}).pdfPageCount) || 0;
+      if (!state.pdfPageCount) {
+        window.revisit.getPdfPageCount(pdfCourseId, pdfItemId).then((result) => {
+          if (result && result.ok && state.view === 'course' && state.currentItemId === pdfItemId) {
+            state.pdfPageCount = result.numPages;
+            if (currentPdfItem) currentPdfItem.pdfPageCount = result.numPages;
+          }
+        }).catch(() => {});
+      }
       state.playerKeyHandler = (e) => {
         if (state.view !== 'course' || !document.querySelector('.pdf-frame')) return;
         if (e.ctrlKey || e.metaKey || e.altKey) return;

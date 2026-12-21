@@ -122,10 +122,13 @@
     if (!el) return;
     const action = el.dataset.action;
     if (el.tagName === 'SELECT' || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') return;
+    if (el.dataset.busy === '1') { e.preventDefault(); return; }
+    const asyncAction = /^(add-course|create-demo|rescan-all|locate-course|add-online-link|save-note|summarise-notes|delete-note|open-external|open-file-external|show-in-folder|mark-done|pdf-page|extract-pdf|summarise-pdf|export-course-md|generate-flashcards|generate-flashcards-ai|start-quiz|submit-quiz|save-settings|send-chat|stop-chat|check-inbox|paste-capture|save-ask-muse|delete-ask-muse|confirm-capture|dismiss-capture)$/.test(action);
+    if (asyncAction) { el.dataset.busy = '1'; el.setAttribute('aria-busy', 'true'); }
     if (el.tagName === 'A' || el.dataset.stop) e.preventDefault();
     if (el.dataset.stop) e.stopPropagation();
 
-    switch (action) {
+    try { switch (action) {
       case 'go': go(el.dataset.view, el.dataset.arg || undefined); break;
       case 'go-review-quiz': state.reviewTab = 'quiz'; go('review'); break;
       case 'add-course': await actions.addCourse(); break;
@@ -135,6 +138,7 @@
       case 'rename-course': actions.renameCoursePrompt(el.dataset.id); break;
       case 'remove-course': actions.removeCoursePrompt(el.dataset.id); break;
       case 'open-item': actions.openItem(el.dataset.courseId, el.dataset.itemId); break;
+      case 'open-search-result': actions.openSearchResult(el.dataset.kind, el.dataset.courseId, el.dataset.itemId, el.dataset.refId); break;
       case 'open-ask-muse': actions.openAskMuse({ courseId: el.dataset.courseId || null, itemId: el.dataset.itemId || null, termId: el.dataset.termId || null }); break;
       case 'add-online-link': await actions.addOnlineLink(el.dataset.courseId); break;
       case 'capture-timestamp': actions.captureTimestamp(); break;
@@ -285,7 +289,7 @@
       case 'check-updates': await actions.checkUpdates(); break;
       case 'pick-capture-file': await actions.pickCaptureFileUI(); break;
       case 'reset-all': await actions.resetAll(); break;
-    }
+    } finally { if (asyncAction) { delete el.dataset.busy; el.removeAttribute('aria-busy'); } }
   });
 
   $('#view').addEventListener('change', async (e) => {

@@ -74,7 +74,7 @@ test('scanCourseFolder: relative-path id stability across moved folders & subfol
     );
 
     const slide = scanA.items.find((i) => i.fileName === 'deck.pdf');
-    assert.equal(slide.day, 'Day 1', 'Nested subfolder should keep top-level day grouping');
+    assert.equal(slide.day, path.join('Day 1', 'Slides'), 'Nested subfolder should retain its relative grouping');
     assert.equal(slide.id, relIdFor(rootA, path.join(rootA, 'Day 1', 'Slides', 'deck.pdf')));
     assert.notEqual(slide.id, idFor(path.join(rootA, 'Day 1', 'Slides', 'deck.pdf')));
 

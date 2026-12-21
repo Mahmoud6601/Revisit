@@ -65,6 +65,7 @@
     const head = `<div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(item.title)}</h3><span id="lessonStatusBadge" class="badge ${item.completed ? 'done' : 'doing'}">${item.completed ? '✓ Completed' : '▶ In progress'}</span></div>
     <p class="small muted">${esc(item.day || '')} · ${item.kind}${item.path ? ' · ' + esc(item.fileName || '') : ''}${adj.total ? ` · Lesson ${adj.index + 1} of ${adj.total}` : ''}</p>`;
     if (item.kind === 'link') return head + `<div class="card"><p>This is an online lesson. YouTube / Facebook embeds are blocked, so it opens in your browser.</p><div class="row"><button class="btn primary" data-action="open-external" data-url="${esc(item.url)}">↗ Open in browser</button><button class="btn" id="markDoneBtn" data-action="mark-done" data-course-id="${esc(c.id)}" data-item-id="${esc(item.id)}" data-done="${!item.completed}">${item.completed ? 'Mark not done' : 'Mark done'}</button></div></div>`;
+    if (item.kind === 'document') return head + `<div class="card notice"><p>This file format is indexed as a course item but cannot be previewed inside Revisit yet. Open it with the default Windows application.</p><button class="btn primary" data-action="open-file-external" data-path="${esc(item.path)}">↗ Open externally</button></div>`;
     if (item.kind === 'pdf') return head + `
       <iframe class="pdf-frame" src="${fileUrl}#page=${item.pdfPage || 1}"></iframe>
       <div class="row" style="margin-top:8px"><button class="btn" data-action="pdf-page" data-course-id="${esc(c.id)}" data-item-id="${esc(item.id)}" data-delta="-1">← Prev page</button><span>Page <b id="pdfPageLabel">${item.pdfPage || 1}</b></span><input id="pdfPageInput" type="number" min="1" value="${item.pdfPage || 1}" data-action="pdf-page-set" data-course-id="${esc(c.id)}" data-item-id="${esc(item.id)}" style="width:68px" title="Jump to page"><button class="btn" data-action="pdf-page" data-course-id="${esc(c.id)}" data-item-id="${esc(item.id)}" data-delta="1">Next page →</button>
@@ -161,17 +162,19 @@
     </div>`;
   }
 
-  function refreshNotesPanel() {
+  function refreshNotesPanel({ preserveDraft = false } = {}) {
     const c = state.DB.courses.find((x) => x.id === state.currentCourseId);
     if (!c) return;
     const notes = state.DB.notes.filter((n) => n.courseId === c.id);
     const listEl = $('#notesList'); if (listEl) listEl.innerHTML = notesHtml(c, notes);
     const cntEl = $('#notesCount'); if (cntEl) cntEl.textContent = '— ' + notes.length;
-    const nt = $('#noteText'); if (nt) { nt.value = ''; delete nt.dataset.ts; }
-    const tg = $('#noteTags'); if (tg) tg.value = '';
-    const ln = $('#noteLinks'); if (ln) ln.value = '';
-    state.notePreviewMode = false;
-    const pb = $('#notePreviewBtn'); if (pb) pb.classList.remove('primary');
+    if (!preserveDraft) {
+      const nt = $('#noteText'); if (nt) { nt.value = ''; delete nt.dataset.ts; }
+      const tg = $('#noteTags'); if (tg) tg.value = '';
+      const ln = $('#noteLinks'); if (ln) ln.value = '';
+      state.notePreviewMode = false;
+      const pb = $('#notePreviewBtn'); if (pb) pb.classList.remove('primary');
+    }
     const px = $('#notePreviewBox'); if (px) { px.classList.add('hidden'); px.innerHTML = ''; }
     state.pendingNoteImages = [];
     refreshPendingImages();

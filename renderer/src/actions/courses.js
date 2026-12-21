@@ -3,7 +3,6 @@
   const R = (globalThis.__Revisit = globalThis.__Revisit || {});
   const { $, esc, uid, fmtTime, toFileUrl, showNotice, getAdjacentLessons } = R.utils;
   const { state, save } = R;
-
   const courseActions = {
     async addCourse() {
       const folder = await window.revisit.pickFolder();
@@ -131,10 +130,21 @@
       const c = (state.DB.courses || []).find((x) => x.id === courseId);
       const it = c && (c.items || []).find((i) => i.id === itemId);
       if (!it) return;
-      it.pdfPage = Math.max(1, Math.floor(Number(pageNum) || 1));
+      let pageCount = Number(it.pdfPageCount || state.pdfPageCount || 0);
+      if (!pageCount) {
+        const result = await window.revisit.getPdfPageCount(courseId, itemId);
+        if (result && result.ok) pageCount = Number(result.numPages) || 1;
+        it.pdfPageCount = pageCount;
+        state.pdfPageCount = pageCount;
+      }
+      it.pdfPage = R.utils.clampPdfPage(pageNum, pageCount || 1);
       it.lastOpenedAt = new Date().toISOString();
       await window.revisit.updateLessonProgress({ courseId, itemId, pdfPage: it.pdfPage, lastOpenedAt: it.lastOpenedAt });
-      const f = $('.pdf-frame'); if (f) f.src = toFileUrl(it.path) + '#page=' + it.pdfPage;
+      const f = $('.pdf-frame');
+      if (f) {
+        try { f.contentWindow.location.hash = 'page=' + it.pdfPage; }
+        catch (_) { f.src = toFileUrl(it.path) + '#page=' + it.pdfPage; }
+      }
       const l = $('#pdfPageLabel'); if (l) l.textContent = it.pdfPage;
       const inp = $('#pdfPageInput'); if (inp) inp.value = it.pdfPage;
     },
@@ -182,7 +192,7 @@
     async deleteNote(id) {
       state.DB.notes = (state.DB.notes || []).filter((n) => n.id !== id);
       await window.revisit.deleteNote(id);
-      if (state.view === 'course' && $('#notesList')) R.views.courses.refreshNotesPanel();
+      if (state.view === 'course' && $('#notesList')) R.views.courses.refreshNotesPanel({ preserveDraft: true });
       else R.router.render();
     },
     async summariseNotes() {
@@ -443,6 +453,5 @@
       await save(); R.router.render();
     },
   };
-
   R.actions = Object.assign(R.actions || {}, courseActions);
 })();

@@ -29,6 +29,7 @@
     return Number.isFinite(n) ? Math.max(0, Math.floor(n)) : 30;
   };
   const shouldAutoCompleteAtEnd = (itemId, completed, suppressedItemId) => !completed && suppressedItemId !== itemId;
+  const clampPdfPage = (page, pageCount) => Math.max(1, Math.min(Math.max(1, Math.floor(Number(pageCount) || 1)), Math.floor(Number(page) || 1)));
 
   function naturalCompare(a, b) {
     const ax = String(a), bx = String(b);
@@ -100,7 +101,7 @@
   }
 
   const utils = {
-    $, $$, esc, uid, isRtl, fmtTime, localDateKey, todayKey, normalizeDailyReviewLimit, shouldAutoCompleteAtEnd, naturalCompare, toFileUrl, showNotice,
+    $, $$, esc, uid, isRtl, fmtTime, localDateKey, todayKey, normalizeDailyReviewLimit, shouldAutoCompleteAtEnd, clampPdfPage, naturalCompare, toFileUrl, showNotice,
     SPEED_STEPS, stepPlaybackRate, computeLoopTarget, getAdjacentLessons,
   };
   if (typeof module !== 'undefined' && module.exports) {

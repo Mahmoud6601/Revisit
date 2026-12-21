@@ -111,12 +111,12 @@ test('RevisitStore: WAL mode, JSON migration, granular progress/notes, and FTS5 
       duration: 600,
       completed: true,
       lastOpenedAt: '2026-11-24T12:00:00Z',
-      watchDeltaSec: 90,
+      watchDeltaSec: 30 * 60,
       todayKey: today,
     });
     assert.equal(progRes.ok, true);
     assert.equal(progRes.stats.streak, 1);
-    assert.equal(progRes.stats.minutesPerDay[today], 90);
+    assert.equal(progRes.stats.minutesPerDay[today], 30 * 60);
 
     const afterProg = store.loadAll(defaultData);
     assert.equal(afterProg.courses[0].items[0].positionSec, 580);
@@ -143,6 +143,31 @@ test('RevisitStore: WAL mode, JSON migration, granular progress/notes, and FTS5 
     if (store) store.close();
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+});
+
+test('RevisitStore: searches capture, quiz, interview, and Ask Muse and preserves deletion tombstones', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'revisit-search-all-'));
+  const store = new RevisitStore(path.join(tmp, 'data.db'));
+  try {
+    const data = { ...defaultData(),
+      courses: [{ id: 'c1', name: 'Course One', items: [] }],
+      askMuse: [{ id: 'am1', question: 'Why is canary deploy useful?', answer: 'Safer rollout', contextLabel: 'Course One', courseId: 'c1', itemId: null }],
+      quizzes: [{ id: 'q1', courseId: 'c1', title: 'Canary quiz', questions: [{ question: 'Canary?', choices: ['safe'], answer: 'safe' }] }],
+      quizAttempts: [{ id: 'qa1', quizId: 'q1', courseId: 'c1', title: 'Canary quiz', score: 1, total: 1, weakTopics: [], answers: [] }],
+      interview: [{ id: 'iv1', question: 'Explain canary deployment', answer: 'Gradual rollout', topic: 'DevOps', source: 'AI', courseId: 'c1' }],
+      captureInbox: [{ id: 'cap1', text: 'Canary deployment', kind: 'term', title: 'Canary deployment', status: 'pending', source: 'file' }],
+    };
+    store.saveFullSnapshot(data);
+    for (const kind of ['askmuse', 'quiz', 'quizAttempt', 'interview', 'capture']) {
+      assert.ok(store.search('canary').some((row) => row.kind === kind), `missing ${kind} search row`);
+    }
+    store.deleteCaptureItem('cap1');
+    assert.equal(store.search('canary').some((row) => row.kind === 'capture'), false);
+    assert.ok(store.getDeletedCaptureKeys().includes('term\u0000canary deployment'));
+    store.addCommands([{ id: 'cmd-note', command: 'kubectl apply -f x.yaml', sourceCourseId: 'c1', sourceItemId: 'lesson1', sourceNoteId: 'n-command' }]);
+    store.deleteCommandsForNote('n-command');
+    assert.equal(store.search('kubectl').some((row) => row.kind === 'command'), false);
+  } finally { store.close(); fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
 test('course scans report child read errors instead of returning a destructive partial snapshot', async () => {

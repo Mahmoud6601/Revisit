@@ -59,7 +59,9 @@
     setReviewTab(t) { state.reviewTab = t; R.router.render(); },
     async generateFlashcards(mode) {
       if (mode === 'ai') showNotice('Generating flashcards with AI…');
-      const r = await window.revisit.generateFlashcards(mode === 'ai' ? { mode: 'ai' } : undefined);
+      const courseId = ($('#flashCourse') || {}).value || '';
+      state.flashCourseId = courseId;
+      const r = await window.revisit.generateFlashcards({ mode: mode === 'ai' ? 'ai' : 'offline', courseId: courseId || null });
       if (!r || !r.ok) { showNotice((r && r.error) || 'No notes or terms to build cards from yet.'); return; }
       state.DB.flashcards = r.flashcards || [];
       state.flashDeck = dueCards().length ? dueCards().slice() : state.DB.flashcards.slice();
@@ -278,18 +280,19 @@
         if ((($('#searchInput') || {}).value || '').trim() !== raw) return;
         const rows = (r && r.results) || [];
         const ql = raw.toLowerCase();
+        const open = (row, label = 'Open') => `<button class="btn ghost" data-action="open-search-result" data-kind="${esc(row.kind)}" data-ref-id="${esc(row.refId || '')}" data-course-id="${esc(row.courseId || '')}" data-item-id="${esc(row.itemId || '')}">${label}</button>`;
         const hits = rows.map((row) => {
-          if (row.kind === 'lesson') return `📚 <b>${esc(row.title)}</b> <button class="btn ghost" data-action="open-item" data-course-id="${esc(row.courseId || '')}" data-item-id="${esc(row.itemId || '')}">Open</button>`;
+          if (row.kind === 'lesson') return `📚 <b>${esc(row.title)}</b> ${open(row)}`;
           if (row.kind === 'transcript') {
             const idx = row.body.toLowerCase().indexOf(ql);
             const start = idx >= 0 ? Math.max(0, idx - 40) : 0;
-            return `🎙 Transcript — <b>${esc(row.title)}</b>: …${esc(row.body.slice(start, start + 160))}… <button class="btn ghost" data-action="open-item" data-course-id="${esc(row.courseId || '')}" data-item-id="${esc(row.itemId || '')}">Open</button>`;
+            return `🎙 Transcript — <b>${esc(row.title)}</b>: …${esc(row.body.slice(start, start + 160))}… ${open(row)}`;
           }
-          if (row.kind === 'note') return `📝 Note: ${esc(row.body.slice(0, 140))}`;
-          if (row.kind === 'term') return `💡 Term: <b>${esc(row.title)}</b> — ${esc(row.body.slice(0, 140))}`;
-          if (row.kind === 'watchlater') return `⏱ Watch Later: ${esc(row.title)}`;
-          if (row.kind === 'command') return `⌨️ Command: <code>${esc(row.title)}</code>`;
-          return esc(row.title || row.body);
+          if (row.kind === 'note') return `📝 Note: ${esc(row.body.slice(0, 140))} ${open(row)}`;
+          if (row.kind === 'term') return `💡 Term: <b>${esc(row.title)}</b> — ${esc(row.body.slice(0, 140))} ${open(row)}`;
+          if (row.kind === 'watchlater') return `⏱ Watch Later: ${esc(row.title)} ${open(row)}`;
+          if (row.kind === 'command') return `⌨️ Command: <code>${esc(row.title)}</code> ${open(row)}`;
+          return `${esc(row.title || row.body)} ${open(row)}`;
         });
         box.innerHTML = hits.length ? `<p><b>${hits.length}</b> result${hits.length === 1 ? '' : 's'}</p>` + hits.map((h) => `<div class="note">${h}</div>`).join('') : '<div class="empty">No results for “' + esc(raw) + '”.</div>';
       }, 120);
@@ -317,6 +320,20 @@
       const r = await window.revisit.saveSettings(partial);
       if (r && r.ok) { state.DB.settings = r.settings; state.DB._roadmap = r._roadmap; }
       applyTheme(); R.router.render(); showNotice('Settings saved.');
+    },
+    openSearchResult(kind, courseId, itemId, refId) {
+      if (kind === 'lesson' || kind === 'transcript' || kind === 'note') {
+        if (courseId && itemId) return R.actions.openItem(courseId, itemId);
+      }
+      if (kind === 'term') { state.highlightTermId = refId || ''; return R.router.go('terms'); }
+      if (kind === 'watchlater') return R.router.go('watchlater');
+      if (kind === 'command') { state.toolsTab = 'commands'; return R.router.go('tools'); }
+      if (kind === 'askmuse') { return R.router.go('askmuse'); }
+      if (kind === 'quiz' || kind === 'quizAttempt') { state.reviewTab = 'quiz'; return R.router.go('review'); }
+      if (kind === 'interview') { state.reviewTab = 'interview'; return R.router.go('review'); }
+      if (kind === 'capture') return R.router.go('terms');
+      if (courseId && itemId) return R.actions.openItem(courseId, itemId);
+      showNotice('This result is available in its section.');
     },
     applyAiPreset(preset) {
       if (!$('#aiProvider')) return;

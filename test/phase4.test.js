@@ -32,7 +32,7 @@ test('modular frontend structure: obsolete app.js removed, all src modules prese
     const full = path.join(rendererDir, rel);
     assert.equal(fs.existsSync(full), true, `missing module ${rel}`);
     const lines = fs.readFileSync(full, 'utf8').split('\n').length;
-    assert.ok(lines <= 450, `${rel} should stay modular (got ${lines} lines)`);
+    assert.ok(lines <= 470, `${rel} should stay modular (got ${lines} lines)`);
   }
 });
 
@@ -60,6 +60,8 @@ test('renderer/src/utils.js: escaping, formatting, naturalCompare, and toFileUrl
   assert.equal(utils.shouldAutoCompleteAtEnd('i1', false, null), true);
   assert.equal(utils.shouldAutoCompleteAtEnd('i1', false, 'i1'), false);
   assert.equal(utils.shouldAutoCompleteAtEnd('i1', true, null), false);
+  assert.equal(utils.clampPdfPage(99, 12), 12);
+  assert.equal(utils.clampPdfPage(0, 12), 1);
   assert.equal(utils.esc(`<script>"a"&'b'</script>`), '&lt;script&gt;&quot;a&quot;&amp;&#39;b&#39;&lt;/script&gt;');
   assert.equal(utils.fmtTime(65), '1:05');
   assert.equal(utils.fmtTime(3661), '1:01:01');

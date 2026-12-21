@@ -70,6 +70,7 @@ contextBridge.exposeInMainWorld('revisit', {
   },
   // v1.2 (Phase 8): PDF extraction & Obsidian / Anki export
   extractPdfText: (courseId, itemId) => ipcRenderer.invoke('extract-pdf-text', courseId, itemId),
+  getPdfPageCount: (courseId, itemId) => ipcRenderer.invoke('get-pdf-page-count', courseId, itemId),
   exportCourseMarkdown: (courseId) => ipcRenderer.invoke('export-course-markdown', courseId),
   exportFlashcardsAnki: (format) => ipcRenderer.invoke('export-flashcards-anki', format),
   // v2.0 (Phase 9): Pomodoro, Roadmap JSON presets, App info & Auto-updater

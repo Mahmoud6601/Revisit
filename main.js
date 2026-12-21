@@ -22,7 +22,7 @@ const { DEFAULT_STAGES, ROADMAP_PRESETS, getPresetStages, parsePresetJson, mapCo
 const { isBackupDue, pruneOldBackups, mergeBackupData, readLatestValidBackup } = require('./lib/backup-sync');
 const { RevisitStore } = require('./lib/store');
 const { validateRendererSnapshot } = require('./lib/validation');
-const { extractPdfText } = require('./lib/pdf-extract');
+const { extractPdfText, getPdfPageCount } = require('./lib/pdf-extract');
 const { exportCourseToObsidianVault, buildAnkiCsv, buildAnkiApkgBuffer, sanitizeFileName } = require('./lib/export');
 const {
   isAiConfigured,
@@ -426,10 +426,8 @@ app.whenReady().then(() => {
   autoBackupTimer = setInterval(runAutoBackupIfDue, 60 * 60 * 1000);
   // Non-blocking startup: render UI immediately, then scan courses asynchronously.
   (async () => {
-    for (const c of data.courses) {
-      await rescanCourseAsync(c, false);
-      watchCourse(c);
-    }
+    await Promise.all(data.courses.map((c) => rescanCourseAsync(c, false)));
+    for (const c of data.courses) watchCourse(c);
     if (data.courses.length && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.send('data-changed');
     }
@@ -576,6 +574,7 @@ ipcMain.handle('note-create', (_e, input) => {
         tags: ex.tags || [],
         sourceCourseId: ex.sourceCourseId || null,
         sourceItemId: ex.sourceItemId || null,
+        sourceNoteId: note.id,
         createdAt: new Date().toISOString(),
       };
       data.commands.push(cmd);
@@ -589,7 +588,12 @@ ipcMain.handle('note-create', (_e, input) => {
 
 ipcMain.handle('note-delete', (_e, noteId) => {
   data.notes = (data.notes || []).filter((n) => n.id !== noteId);
-  requireStore().deleteNote(noteId);
+  const linkedCommands = (data.commands || []).filter((c) => c.sourceNoteId === noteId);
+  data.commands = (data.commands || []).filter((c) => c.sourceNoteId !== noteId);
+  const db = requireStore();
+  db.deleteNote(noteId);
+  db.deleteCommandsForNote(noteId);
+  for (const command of linkedCommands) db.markCommandDeleted(command);
   return { ok: true };
 });
 
@@ -625,7 +629,7 @@ ipcMain.handle('flashcards-generate', async (_e, opts) => {
       .filter(Boolean)
       .join('\n');
     const termText = (data.terms || [])
-      .filter((t) => t.brief && t.brief.definition)
+      .filter((t) => (!targetCourseId || t.courseId === targetCourseId) && t.brief && t.brief.definition)
       .map((t) => `${t.name}: ${t.brief.definition}`)
       .join('\n');
     const material = [notesText, trText, termText].filter(Boolean).join('\n\n');
@@ -647,6 +651,7 @@ ipcMain.handle('flashcards-generate', async (_e, opts) => {
 
   if (!generated.length) {
     for (const n of data.notes || []) {
+      if (targetCourseId && n.courseId !== targetCourseId) continue;
       const parts = String(n.text || '').split(/[.!?\n]/).map((s) => s.trim()).filter((s) => s.length > 10);
       if (parts.length >= 2) generated.push({ front: parts[0] + '?', back: parts.slice(1).join('. '), source: 'note', courseId: n.courseId || null });
       else if (parts.length === 1) generated.push({ front: 'What does this note mean: "' + parts[0].slice(0, 80) + '"?', back: n.text, source: 'note', courseId: n.courseId || null });
@@ -696,11 +701,13 @@ ipcMain.handle('flashcards-generate', async (_e, opts) => {
 ipcMain.handle('commands-rescan', () => {
   data.commands = data.commands || [];
   const seen = new Set(data.commands.map((c) => c.command));
+  const deletedKeys = new Set(requireStore().getDeletedCommandKeys());
   const addedCmds = [];
   for (const n of data.notes || []) {
     const found = extractCommandsFromText(n.text, { courseId: n.courseId, itemId: n.itemId });
     for (const f of found) {
-      if (!seen.has(f.command)) {
+      const deletedKey = `${n.id}\u0000${String(f.command || '').trim().toLowerCase()}`;
+      if (!deletedKeys.has(deletedKey) && !seen.has(f.command)) {
         const cmd = {
           id: 'cmd-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
           command: f.command,
@@ -708,6 +715,7 @@ ipcMain.handle('commands-rescan', () => {
           tags: f.tags || [],
           sourceCourseId: f.sourceCourseId || null,
           sourceItemId: f.sourceItemId || null,
+          sourceNoteId: n.id,
           createdAt: new Date().toISOString(),
         };
         data.commands.push(cmd);
@@ -734,13 +742,18 @@ ipcMain.handle('command-add', (_e, input) => {
   };
   data.commands = data.commands || [];
   data.commands.push(cmd);
-  requireStore().addCommands([cmd]);
+  const db = requireStore();
+  db.clearCommandDeleted(cmd);
+  db.addCommands([cmd]);
   return { ok: true, command: cmd, commands: data.commands };
 });
 
 ipcMain.handle('command-delete', (_e, id) => {
+  const deleted = (data.commands || []).find((c) => c.id === id);
   data.commands = (data.commands || []).filter((c) => c.id !== id);
-  requireStore().deleteCommand(id);
+  const db = requireStore();
+  db.deleteCommand(id);
+  if (deleted) db.markCommandDeleted(deleted);
   return { ok: true };
 });
 
@@ -816,12 +829,10 @@ ipcMain.handle('capture-confirm', (_e, id, kind) => {
 });
 
 ipcMain.handle('capture-dismiss', (_e, id) => {
-  const item = (data.captureInbox || []).find((x) => x.id === id);
-  if (item) {
-    item.status = 'done';
-    requireStore().setCaptureStatus(id, 'done');
-  }
-  return { ok: true };
+  data.captureInbox = (data.captureInbox || []).filter((x) => x.id !== id);
+  const db = requireStore();
+  db.deleteCaptureItem(id);
+  return { ok: true, data: getRendererState() };
 });
 
 ipcMain.handle('search-all', (_e, query) => {
@@ -864,6 +875,9 @@ ipcMain.handle('pick-file', async (_e, filters) => {
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.handle('add-course', async (_e, rootPath) => {
+  const normalizedRoot = path.resolve(String(rootPath || ''));
+  const duplicate = (data.courses || []).find((c) => path.resolve(String(c.rootPath || '')) .toLowerCase() === normalizedRoot.toLowerCase());
+  if (duplicate) return { ok: false, error: 'This course folder is already added.', course: duplicate, existing: true };
   const scanned = await scanCourseFolderAsync(rootPath);
   if (scanned.error) return { ok: false, error: 'Folder not found or unreadable: ' + rootPath };
   const course = { id: 'c-' + Date.now().toString(36), name: scanned.name, rootPath, onlineLinks: [], items: [], missing: false };
@@ -1016,7 +1030,8 @@ ipcMain.handle('import-backup', async (_e, opts) => {
       data.settings.ai = { ...data.settings.ai, ...prevAi };
     }
     saveData();
-    for (const c of data.courses) { await rescanCourseAsync(c, false); watchCourse(c); }
+    await Promise.all(data.courses.map((c) => rescanCourseAsync(c, false)));
+    for (const c of data.courses) watchCourse(c);
     return { ok: true, mode };
   } catch (err) { return { ok: false, error: String(err && err.message || err) }; }
 });
@@ -1307,6 +1322,13 @@ ipcMain.handle('extract-pdf-text', async (_e, courseId, itemId) => {
   if (store) requireStore().upsertTranscript(updated.course.id, updated.item.id, updated.item.transcript);
   return { ok: true, text: res.text, numPages: res.numPages, words: res.words };
 });
+ipcMain.handle('get-pdf-page-count', async (_e, courseId, itemId) => {
+  const c = data.courses.find((x) => x.id === courseId);
+  const it = c && (c.items || []).find((i) => i.id === itemId);
+  if (!it || !it.path || it.kind !== 'pdf') return { ok: false, error: 'PDF lesson not found.' };
+  if (!isAllowedLocalPath(it.path, data, { allowExecutables: false })) return { ok: false, error: 'Blocked PDF path outside registered courses.' };
+  return getPdfPageCount(it.path);
+});
 
 ipcMain.handle('export-course-markdown', async (_e, courseId) => {
   const c = data.courses.find((x) => x.id === courseId);
@@ -1429,7 +1451,7 @@ ipcMain.handle('generate-quiz', async (_e, courseId) => {
   if (!c) return { ok: false, error: 'Course not found.' };
   const notesText = (data.notes || []).filter((n) => n.courseId === courseId).map((n) => n.text).join('\n');
   const transcriptText = (c.items || []).map((i) => (i.transcript && i.transcript.text) || '').filter(Boolean).join('\n');
-  const termText = (data.terms || []).filter((t) => t.brief && t.brief.definition).map((t) => t.name + ': ' + t.brief.definition).join('\n');
+  const termText = (data.terms || []).filter((t) => t.courseId === courseId && t.brief && t.brief.definition).map((t) => t.name + ': ' + t.brief.definition).join('\n');
   const sourceText = [notesText, transcriptText, termText].filter(Boolean).join('\n');
   if (sourceText.trim().length < 100) return { ok: false, error: 'Not enough material yet — write a few notes or add a transcript first, then generate a quiz.' };
   let questions = [];
@@ -1441,7 +1463,12 @@ ipcMain.handle('generate-quiz', async (_e, courseId) => {
       const m = raw.match(/\[[\s\S]*\]/);
       const parsed = m ? JSON.parse(m[0]) : [];
       if (Array.isArray(parsed) && parsed.length) {
-        questions = parsed.filter((q) => q && q.question && Array.isArray(q.choices) && q.choices.length >= 3 && q.answer).map((q, i) => ({ id: 'q-' + i, type: 'mcq', topic: q.topic || 'General', question: q.question, choices: q.choices, answer: q.answer, explanation: q.explanation || '' }));
+        questions = parsed.filter((q) => q && q.question && Array.isArray(q.choices) && q.choices.length >= 3 && q.answer).map((q, i) => {
+          const choices = q.choices.map((choice) => String(choice)).filter(Boolean).slice(0, 4);
+          const rawAnswer = String(q.answer);
+          const answer = choices.find((choice) => choice === rawAnswer) || choices.find((choice) => choice.toLowerCase() === rawAnswer.toLowerCase());
+          return answer ? { id: 'q-' + i, type: 'mcq', topic: q.topic || 'General', question: String(q.question), choices, answer, explanation: q.explanation || '' } : null;
+        }).filter(Boolean);
         source = 'ai';
       }
     } catch (_) { /* fall through to offline */ }
@@ -1449,7 +1476,9 @@ ipcMain.handle('generate-quiz', async (_e, courseId) => {
   if (!questions.length) questions = generateOfflineQuiz(sourceText, c.name, 5);
   if (!questions.length) return { ok: false, error: 'Could not build questions from this material — add more notes first.' };
   const quiz = { id: 'quiz-' + Date.now().toString(36), courseId, title: 'Quiz — ' + c.name, createdAt: new Date().toISOString(), source, questions };
+  const replacedQuizIds = new Set((data.quizzes || []).filter((q) => q.courseId === courseId).map((q) => q.id));
   data.quizzes = (data.quizzes || []).filter((q) => q.courseId !== courseId);
+  data.quizAttempts = (data.quizAttempts || []).filter((a) => !replacedQuizIds.has(a.quizId));
   data.quizzes.push(quiz);
   saveData();
   return { ok: true, quiz };
@@ -1492,8 +1521,10 @@ ipcMain.handle('read-capture-inbox', async () => {
     const parsed = parseInboxLines(fs.readFileSync(file, 'utf8'));
     let added = 0;
     data.captureInbox = data.captureInbox || [];
+    const deletedKeys = new Set(requireStore().getDeletedCaptureKeys());
     for (const p of parsed) {
-      if (!data.captureInbox.some((x) => x.text === p.text && x.kind === p.kind)) {
+      const deletedKey = `${String(p.kind || 'term').toLowerCase()}\u0000${String(p.text || '').trim().toLowerCase()}`;
+      if (!deletedKeys.has(deletedKey) && !data.captureInbox.some((x) => x.text === p.text && x.kind === p.kind)) {
         const capItem = { id: 'cap-' + Date.now().toString(36) + '-' + added, text: p.text, kind: p.kind, title: p.title, status: 'pending', source: 'file', createdAt: new Date().toISOString() };
         data.captureInbox.push(capItem);
         if (store) requireStore().addCaptureItem(capItem);

@@ -18,7 +18,7 @@
     const cur = fd[state.flashIndex];
     const limitBadge = `Today: ${info.reviewedToday}/${info.dailyLimit || '∞'}`;
     return `
-    <div class="row" style="margin-bottom:14px"><button class="btn primary" data-action="generate-flashcards">✨ Generate from my notes</button>
+    <div class="row" style="margin-bottom:14px"><select id="flashCourse" title="Scope flashcards to a course"><option value="">All courses</option>${((state.DB && state.DB.courses) || []).map((c) => `<option value="${esc(c.id)}" ${state.flashCourseId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select><button class="btn primary" data-action="generate-flashcards">✨ Generate from my notes</button>
     <button class="btn" data-action="generate-flashcards-ai">🤖 Generate with AI</button>
     <button class="btn" data-action="export-anki-apkg">📦 Export Anki (.apkg)</button>
     <button class="btn" data-action="export-anki-csv">📄 Export CSV</button>

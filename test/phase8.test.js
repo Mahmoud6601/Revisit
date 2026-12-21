@@ -121,6 +121,7 @@ test('Phase 8: buildAnkiCsv and buildAnkiApkgBuffer generate valid CSV and .apkg
   assert.match(csv, /^Front,Back,Tags/);
   assert.match(csv, /"What is ""Helm""\?"/);
   assert.match(csv, /revisit note K8s_101/);
+  assert.match(buildAnkiCsv([{ front: '=1+1', back: '@SUM(A1:A2)', source: 'note' }]), /'=1\+1/);
 
   const apkg = buildAnkiApkgBuffer(cards, 'Revisit Deck');
   assert.equal(Buffer.isBuffer(apkg), true);
@@ -131,4 +132,21 @@ test('Phase 8: buildAnkiCsv and buildAnkiApkgBuffer generate valid CSV and .apkg
   assert.equal(apkg[3], 0x04);
   assert.ok(apkg.includes(Buffer.from('collection.anki2')));
   assert.ok(apkg.includes(Buffer.from('media')));
+});
+
+test('Obsidian export uses unique filenames and quotes course frontmatter safely', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'revisit-export-collision-'));
+  try {
+    const course = { id: 'c1', name: 'Course: \"one\"', items: [
+      { id: 'i1', title: 'Same title', day: 'Day 1', kind: 'video', transcript: { text: 'first transcript' } },
+      { id: 'i2', title: 'Same title', day: 'Day 2', kind: 'video', transcript: { text: 'second transcript' } },
+    ] };
+    const result = exportCourseToObsidianVault(tmp, course, { terms: [{ id: 't1', name: 'Same term' }, { id: 't2', name: 'Same term' }] });
+    assert.equal(result.ok, true);
+    assert.equal(result.filesWritten, 5);
+    assert.ok(fs.existsSync(path.join(result.dir, 'Lessons', 'Same title.md')));
+    assert.ok(fs.existsSync(path.join(result.dir, 'Lessons', 'Same title (2).md')));
+    assert.ok(fs.existsSync(path.join(result.dir, 'Terms', 'Same term (2).md')));
+    assert.match(fs.readFileSync(path.join(result.dir, 'Lessons', 'Same title.md'), 'utf8'), /course: "\[\[Course:/);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });

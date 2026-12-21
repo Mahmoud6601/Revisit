@@ -43,6 +43,8 @@ const {
   validatePngDataUrl,
   decryptAiKeysInPlace,
   stripSecretsForBackup,
+  stripUserProfilePathsForBackup,
+  expandUserProfilePaths,
   maskSecretsForRenderer,
   restoreMaskedSecrets,
 } = require('./lib/security');
@@ -371,7 +373,7 @@ function exportBackupToFolder(folder, retentionCount) {
   const stamp = `${localTodayKey(now)}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
   const out = path.join(target, `revisit-backup-${stamp}.json`);
   const tmpOut = out + '.tmp-' + process.pid;
-  const safeData = stripSecretsForBackup(data);
+  const safeData = stripUserProfilePathsForBackup(stripSecretsForBackup(data));
   const payload = { ...safeData, exportedAt: now.toISOString(), note: 'Metadata only — course video/audio/PDF files and API keys are NOT included in this backup.' };
   fs.writeFileSync(tmpOut, JSON.stringify(payload, null, 2), 'utf8');
   fs.renameSync(tmpOut, out);
@@ -990,7 +992,7 @@ ipcMain.handle('import-backup', async (_e, opts) => {
   const r = await dialog.showOpenDialog(mainWindow, { properties: ['openFile'], filters: [{ name: 'Revisit backup', extensions: ['json'] }] });
   if (r.canceled) return { ok: false, canceled: true };
   try {
-    const next = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8'));
+    const next = expandUserProfilePaths(JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8')));
     if (!next || typeof next !== 'object' || !Array.isArray(next.courses)) return { ok: false, error: 'Not a Revisit backup file.' };
     const normalizedBackup = { ...defaultData(), ...next, settings: { ...defaultData().settings, ...(next.settings || {}) } };
     normalizedBackup.settings.ai = { ...defaultData().settings.ai, ...((next.settings || {}).ai || {}) };

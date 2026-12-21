@@ -8,7 +8,7 @@ const { scanCourseFolder, naturalCompare, idFor, relIdFor } = require('../lib/sc
 const { removeCourseFromData, setLessonTranscript } = require('../lib/course-ops');
 const { parseTranscriptText } = require('../lib/transcript');
 const { parseInboxLines } = require('../lib/inbox');
-const { isSafeAiEndpoint, BLOCKED_EXEC_EXTS } = require('../lib/security');
+const { isSafeAiEndpoint, BLOCKED_EXEC_EXTS, stripUserProfilePathsForBackup, expandUserProfilePaths } = require('../lib/security');
 const { validateRendererSnapshot } = require('../lib/validation');
 
 test('AI endpoint validation only accepts HTTPS or local HTTP endpoints', () => {
@@ -25,6 +25,16 @@ test('blocked local file types cover script, installer, disk-image, and macro-en
   for (const ext of ['.jar', '.msc', '.chm', '.url', '.appref-ms', '.iso', '.vhd', '.vhdx', '.docm', '.xlsm', '.pptm', '.settingcontent-ms', '.psm1', '.msix']) {
     assert.ok(BLOCKED_EXEC_EXTS.has(ext), ext + ' must be blocked');
   }
+});
+
+test('backup paths redact the local Windows profile and expand for the importing user', () => {
+  const source = { courses: [{ rootPath: 'C:\\Users\\mahmoud\\Courses', items: [{ path: 'C:\\Users\\mahmoud\\Courses\\Day 1\\a.mp4' }] }], notes: [{ text: 'C:\\Users\\mahmoud\\private note' }] };
+  const redacted = stripUserProfilePathsForBackup(source, 'C:\\Users\\mahmoud');
+  assert.equal(redacted.courses[0].rootPath, '%USERPROFILE%\\Courses');
+  assert.equal(redacted.courses[0].items[0].path, '%USERPROFILE%\\Courses\\Day 1\\a.mp4');
+  assert.equal(source.courses[0].rootPath, 'C:\\Users\\mahmoud\\Courses');
+  const expanded = expandUserProfilePaths(redacted, 'D:\\Users\\recipient');
+  assert.equal(expanded.courses[0].rootPath, 'D:\\Users\\recipient\\Courses');
 });
 
 test('main-process snapshot validation rejects malformed collections, paths, endpoints, and oversized transcripts', () => {

@@ -10,7 +10,7 @@ const { spawn, execFile } = require('child_process');
 const chokidar = require('chokidar');
 const { scanCourseFolder, scanCourseFolderAsync, idFor } = require('./lib/scan');
 const { offlineSummary } = require('./lib/summarize');
-const { renameCourseInData, removeCourseFromData, applyScannedName } = require('./lib/course-ops');
+const { renameCourseInData, removeCourseFromData, applyScannedName, setLessonTranscript } = require('./lib/course-ops');
 const { buildAskMusePrompt, contextLabel } = require('./lib/ask-muse');
 const { parseTranscriptText, parseWhisperVerboseJson } = require('./lib/transcript');
 const { parseInboxLines } = require('./lib/inbox');
@@ -1224,8 +1224,9 @@ ipcMain.handle('transcribe-lesson', async (_e, courseId, itemId) => {
     }
 
     if (text.length < 20) return { ok: false, error: 'Transcription came back empty.' };
-    it.transcript = { text, source: mode === 'local' ? 'local-whisper' : 'ai', date: localTodayKey(), segments };
-    if (store) requireStore().upsertTranscript(c.id, it.id, it.transcript);
+    const updated = setLessonTranscript(data, courseId, itemId, { text, source: mode === 'local' ? 'local-whisper' : 'ai', date: localTodayKey(), segments });
+    if (!updated) return { ok: false, error: 'Lesson was removed before transcription finished.' };
+    if (store) requireStore().upsertTranscript(updated.course.id, updated.item.id, updated.item.transcript);
     sendTranscribeProgress({ courseId, itemId, stage: 'done', pct: 100, message: 'Transcript saved!' });
     return { ok: true, text, words: text.split(/\s+/).length, segments };
   } catch (err) {
@@ -1276,14 +1277,16 @@ ipcMain.handle('extract-pdf-text', async (_e, courseId, itemId) => {
   }
   const res = await extractPdfText(it.path);
   if (!res.ok) return res;
-  it.transcript = {
+  const transcript = {
     text: res.text,
     source: 'pdf',
     date: localTodayKey(),
     fileName: it.fileName || path.basename(it.path),
     segments: [],
   };
-  if (store) requireStore().upsertTranscript(c.id, it.id, it.transcript);
+  const updated = setLessonTranscript(data, courseId, itemId, transcript);
+  if (!updated) return { ok: false, error: 'Lesson was removed before PDF extraction finished.' };
+  if (store) requireStore().upsertTranscript(updated.course.id, updated.item.id, updated.item.transcript);
   return { ok: true, text: res.text, numPages: res.numPages, words: res.words };
 });
 

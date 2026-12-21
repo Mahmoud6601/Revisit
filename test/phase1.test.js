@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { scanCourseFolder, naturalCompare, idFor, relIdFor } = require('../lib/scan');
-const { removeCourseFromData } = require('../lib/course-ops');
+const { removeCourseFromData, setLessonTranscript } = require('../lib/course-ops');
 const { parseTranscriptText } = require('../lib/transcript');
 const { parseInboxLines } = require('../lib/inbox');
 const { isSafeAiEndpoint } = require('../lib/security');
@@ -98,6 +98,17 @@ test('removeCourseFromData: removes notes, flashcards, quizzes, quizAttempts and
   assert.equal(data.commands[1].sourceCourseId, 'c2');
   assert.equal(data.interview[0].courseId, null);
   assert.equal(data.interview[1].courseId, 'c2');
+});
+
+test('transcription results bind to the current course and lesson after a state replacement', () => {
+  const oldCourse = { id: 'c1', items: [{ id: 'i1', transcript: null }] };
+  const data = { courses: [{ id: 'c1', items: [{ id: 'i1', transcript: null }] }] };
+  const transcript = { text: 'latest result', segments: [] };
+  const updated = setLessonTranscript(data, oldCourse.id, oldCourse.items[0].id, transcript);
+  assert.equal(updated.item, data.courses[0].items[0]);
+  assert.equal(updated.item.transcript.text, 'latest result');
+  assert.equal(oldCourse.items[0].transcript, null);
+  assert.equal(setLessonTranscript({ courses: [] }, 'c1', 'i1', transcript), null);
 });
 
 test('parseTranscriptText: parses multi-line .srt and .vtt transcripts', () => {

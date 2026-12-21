@@ -964,14 +964,17 @@ ipcMain.handle('import-backup', async (_e, opts) => {
     if (!next || !Array.isArray(next.courses)) return { ok: false, error: 'Not a Revisit backup file.' };
     const mode = opts && opts.mode === 'replace' ? 'replace' : 'merge';
     if (mode === 'replace') closeAllWatchers();
+    exportBackupToFolder();
     if (mode === 'merge') {
       data = mergeBackupData(data, next, defaultData);
     } else {
       const prevAi = { ...((data.settings && data.settings.ai) || {}) };
+      const prevWhisper = { ...((data.settings && data.settings.whisper) || {}) };
       data = { ...defaultData(), ...next };
       data.settings = { ...defaultData().settings, ...(data.settings || {}) };
       data.settings.ai = { ...defaultData().settings.ai, ...((data.settings || {}).ai || {}) };
       data.settings.whisper = { ...defaultData().settings.whisper, ...((data.settings || {}).whisper || {}) };
+      data.settings.whisper = prevWhisper;
       decryptAiKeysInPlace(data, safeCrypto);
       for (const k of AI_SECRET_KEYS) {
         if (!data.settings.ai[k] && prevAi[k]) data.settings.ai[k] = prevAi[k];

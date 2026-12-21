@@ -164,6 +164,28 @@ test('scanCourseFolderAsync matches scanCourseFolder output', async () => {
   }
 });
 
+test('P0: same relative lesson path stays isolated per course through sync and reload', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'revisit-course-isolation-'));
+  const store = new RevisitStore(path.join(tmp, 'revisit.db'));
+  try {
+    const itemA = { id: 'course-a:shared-hash', day: 'Day 01', title: '01', kind: 'video', path: 'a/Day 01/01.mp4', positionSec: 31, completed: true, pdfPage: 1, transcript: { text: 'alpha transcript content', segments: [] } };
+    const itemB = { id: 'course-b:shared-hash', day: 'Day 01', title: '01', kind: 'video', path: 'b/Day 01/01.mp4', positionSec: 72, completed: false, pdfPage: 1, transcript: { text: 'beta transcript content', segments: [] } };
+    const a = { id: 'course-a', name: 'A', rootPath: 'a', items: [itemA] };
+    const b = { id: 'course-b', name: 'B', rootPath: 'b', items: [itemB] };
+    store.syncCourse(a);
+    store.syncCourse(b);
+    const snapshot = { ...defaultData(), courses: [a, b] };
+    store.saveFullSnapshot(snapshot);
+    const loaded = store.loadAll(defaultData);
+    assert.equal(loaded.courses.length, 2);
+    assert.deepEqual(loaded.courses.map((c) => c.items[0].positionSec), [31, 72]);
+    assert.deepEqual(loaded.courses.map((c) => c.items[0].transcript.text), ['alpha transcript content', 'beta transcript content']);
+  } finally {
+    store.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
 test('lib/sm2.js: localDateKey and gradeCard progression', () => {
   const c = { ease: 2.5, interval: 0, repetitions: 0, due: localDateKey() };
   gradeCard(c, 'good');

@@ -39,6 +39,7 @@
   },
   "dependencies": {
     "chokidar": "^4.0.3",
+    "electron-updater": "^6.8.11",
     "pdfjs-dist": "^5.6.205"
   },
   "description": "Revisit — Learn. Resume. Remember. A Windows desktop app to resume courses exactly where you stopped, keep timestamped notes, capture unknown terms at work, and summarise with AI.",

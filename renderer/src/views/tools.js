@@ -85,7 +85,7 @@
       <div class="card"><h3>Appearance, FSRS &amp; Tray</h3>
         <div class="row"><label>Theme</label><select id="setTheme"><option value="light" ${DB.settings.theme === 'light' ? 'selected' : ''}>Light</option><option value="dark" ${DB.settings.theme === 'dark' ? 'selected' : ''}>Dark</option></select></div>
         <div class="row" style="margin-top:8px"><label>Daily goal (min)</label><input id="setGoal" type="number" min="5" max="480" value="${DB.settings.goalMinutesPerDay || 30}" style="width:90px">
-          <label>Daily FSRS limit</label><input id="setReviewLimit" type="number" min="5" max="500" value="${DB.settings.dailyReviewLimit || 30}" style="width:90px"></div>
+          <label>Daily FSRS limit (0 = unlimited)</label><input id="setReviewLimit" type="number" min="0" max="500" value="${DB.settings.dailyReviewLimit ?? 30}" style="width:90px"></div>
         <div class="row" style="margin-top:8px"><label>Quick Capture shortcut</label><input id="setGlobalShortcut" value="${esc(DB.settings.globalShortcut || 'CommandOrControl+Shift+Space')}" style="flex:1"></div>
         <div class="row" style="margin-top:8px"><label><input id="setMinimizeTray" type="checkbox" ${DB.settings.minimizeToTray ? 'checked' : ''}> Minimize to System Tray on close</label></div>
         <button class="btn primary" style="margin-top:12px" data-action="save-settings">Save</button>

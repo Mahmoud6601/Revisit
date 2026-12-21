@@ -112,6 +112,12 @@ test('Phase 8: exportCourseToObsidianVault creates index.md, Lessons/*.md, and T
   }
 });
 
+test('Phase 8: Obsidian wikilinks prefer the longest term and never nest a shorter link', () => {
+  const terms = [{ name: 'CD' }, { name: 'CI CD Pipeline' }];
+  assert.equal(linkTermsAsWikilinks('CI CD Pipeline', terms), '[[CI CD Pipeline]]');
+  assert.equal(linkTermsAsWikilinks('Existing [[CD]] and `CI CD Pipeline`', terms), 'Existing [[CD]] and `CI CD Pipeline`');
+});
+
 test('Phase 8: buildAnkiCsv and buildAnkiApkgBuffer generate valid CSV and .apkg ZIP', () => {
   const cards = [
     { id: 'f1', front: 'What is "Helm"?', back: 'Package manager for Kubernetes', source: 'term', ease: 2.6, interval: 4, repetitions: 2 },

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const R = (globalThis.__Revisit = globalThis.__Revisit || {});
-  const { $, esc, uid, showNotice } = R.utils;
+  const { $, esc, uid, showNotice, normalizeDailyReviewLimit } = R.utils;
   const { state, save, applyTheme } = R;
   const { dueCards } = R.selectors;
 
@@ -298,7 +298,7 @@
       const partial = {};
       if ($('#setTheme')) partial.theme = $('#setTheme').value;
       if ($('#setGoal')) partial.goalMinutesPerDay = Number($('#setGoal').value) || 30;
-      if ($('#setReviewLimit')) partial.dailyReviewLimit = Math.max(5, Number($('#setReviewLimit').value) || 30);
+      if ($('#setReviewLimit')) partial.dailyReviewLimit = Math.max(0, Number($('#setReviewLimit').value) || 0);
       if ($('#setGlobalShortcut')) partial.globalShortcut = $('#setGlobalShortcut').value.trim();
       if ($('#setMinimizeTray')) partial.minimizeToTray = !!$('#setMinimizeTray').checked;
       if ($('#autoBackupFreq')) partial.autoBackupFrequency = $('#autoBackupFreq').value;
@@ -371,3 +371,4 @@
 
   R.actions = Object.assign(R.actions || {}, studyActions);
 })();
+

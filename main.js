@@ -122,6 +122,14 @@ let watchers = new Map(); // courseId -> { watcher, timer }
 let tray = null;
 let isQuitting = false;
 let autoBackupTimer = null;
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) app.quit();
+else app.on('second-instance', () => {
+  if (!mainWindow || mainWindow.isDestroyed()) createWindow();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+});
 
 function computeRoadmap() {
   const presetId = (data.settings && data.settings.roadmapPreset) || 'devops';
@@ -176,23 +184,24 @@ function applyScanToCourse(course, scanned) {
   }
   let migratedRefs = false;
   course.items = scanned.items.map((it) => {
-    const prev = old.get(it.id) || old.get(idFor(it.path)) || oldByDayFile.get((it.day || '') + '\0' + (it.fileName || '')) || {};
-    if (prev.id && prev.id !== it.id) {
+    const itemId = course.id + ':' + it.id;
+    const prev = old.get(itemId) || old.get(it.id) || old.get(idFor(it.path)) || oldByDayFile.get((it.day || '') + '\0' + (it.fileName || '')) || {};
+    if (prev.id && prev.id !== itemId) {
       migratedRefs = true;
       for (const n of data.notes || []) {
-        if (n.courseId === course.id && n.itemId === prev.id) n.itemId = it.id;
+        if (n.courseId === course.id && n.itemId === prev.id) n.itemId = itemId;
       }
       for (const h of data.askMuse || []) {
-        if (h.courseId === course.id && h.itemId === prev.id) h.itemId = it.id;
+        if (h.courseId === course.id && h.itemId === prev.id) h.itemId = itemId;
       }
       for (const cmd of data.commands || []) {
-        if (cmd.sourceCourseId === course.id && cmd.sourceItemId === prev.id) cmd.sourceItemId = it.id;
+        if (cmd.sourceCourseId === course.id && cmd.sourceItemId === prev.id) cmd.sourceItemId = itemId;
       }
     }
-    return { ...it, duration: prev.duration || 0, positionSec: prev.positionSec || 0, completed: !!prev.completed, lastOpenedAt: prev.lastOpenedAt || null, pdfPage: prev.pdfPage || 1, transcript: prev.transcript || null };
+    return { ...it, id: itemId, duration: prev.duration || 0, positionSec: prev.positionSec || 0, completed: !!prev.completed, lastOpenedAt: prev.lastOpenedAt || null, pdfPage: prev.pdfPage || 1, transcript: prev.transcript || null };
   });
   for (const link of course.onlineLinks || []) {
-    const linkId = 'link-' + link.url;
+    const linkId = 'link-' + course.id + '-' + link.url;
     if (!course.items.some((i) => i.id === linkId)) {
       const prevLink = old.get(linkId) || {};
       course.items.push({ id: linkId, day: link.day || 'Online', title: link.title || link.url, kind: 'link', url: link.url, duration: 0, positionSec: 0, completed: !!prevLink.completed, lastOpenedAt: prevLink.lastOpenedAt || null });
@@ -410,6 +419,7 @@ function setupTray() {
 }
 
 app.whenReady().then(() => {
+  if (!gotSingleInstanceLock) return;
   const loadInfo = loadData();
   createWindow();
   setupTray();
@@ -906,6 +916,13 @@ ipcMain.handle('get-data-path', () => DB_FILE);
 // user can see every feature working before adding a real course. ----
 ipcMain.handle('create-demo-course', async () => {
   const dir = path.join(app.getPath('userData'), 'demo-course');
+  const existing = (data.courses || []).find((c) => path.resolve(c.rootPath || '').toLowerCase() === path.resolve(dir).toLowerCase());
+  if (existing) {
+    await rescanCourseAsync(existing, false);
+    watchCourse(existing);
+    if (mainWindow) mainWindow.webContents.send('data-changed');
+    return { ok: true, course: existing, existing: true };
+  }
   const day1 = path.join(dir, 'Day 01'), day2 = path.join(dir, 'Day 02');
   fs.mkdirSync(day1, { recursive: true }); fs.mkdirSync(day2, { recursive: true });
   // Tiny placeholder files (not real video): the player shows a clear
@@ -946,6 +963,7 @@ ipcMain.handle('import-backup', async (_e, opts) => {
     const next = JSON.parse(fs.readFileSync(r.filePaths[0], 'utf8'));
     if (!next || !Array.isArray(next.courses)) return { ok: false, error: 'Not a Revisit backup file.' };
     const mode = opts && opts.mode === 'replace' ? 'replace' : 'merge';
+    if (mode === 'replace') closeAllWatchers();
     if (mode === 'merge') {
       data = mergeBackupData(data, next, defaultData);
     } else {
